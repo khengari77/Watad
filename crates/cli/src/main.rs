@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
+use std::fmt;
+use std::io::{self, Write};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use watad_lugha::{
     catalog,
     meter::{MeterProfile, Scope},
@@ -17,6 +20,32 @@ is ordinary, 1 tasri (first verse only), 2 supplied ridf evidence for Basit, 3 b
 --circle selects unchanged generated forms, including unused rotations.\n\
 The usage catalog is a documented source subset, not a complete classical oracle.\n\
 Standard Arabic spelling conversion is Layer 2 and is not performed here.";
+
+/// Set once the reader of stdout has gone away.
+static STDOUT_CLOSED: AtomicBool = AtomicBool::new(false);
+
+/// Write one line. A closed pipe (`watad meters | head -3`) is a normal end of
+/// the run: it returns false instead of panicking on the failed print.
+fn write_line(w: &mut impl Write, line: fmt::Arguments<'_>) -> bool {
+    match writeln!(w, "{line}") {
+        Ok(()) => true,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => false,
+        Err(_) => false,
+    }
+}
+
+/// Write one line to stdout, and remember a closed pipe so later lines are skipped.
+fn out(line: fmt::Arguments<'_>) -> bool {
+    if STDOUT_CLOSED.load(Ordering::Relaxed) {
+        return false;
+    }
+    if write_line(&mut io::stdout().lock(), line) {
+        true
+    } else {
+        STDOUT_CLOSED.store(true, Ordering::Relaxed);
+        false
+    }
+}
 
 fn load(circle: bool, selected: Option<&str>) -> Result<Vec<MeterProfile>, String> {
     let meters: Vec<_> = catalog::meters()
@@ -48,20 +77,20 @@ fn parse(s: &str) -> Result<Vec<watad_types::Beat>, String> {
 
 fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate) {
     let id = p.definition().id;
-    println!(
+    out(format_args!(
         "{} · profile {}:{} · branch {} · class {}",
         p.definition().meter.name_ar(),
         id.family,
         id.revision,
         c.form,
         p.kernel().forms[c.form].class.0
-    );
+    ));
 }
 
 fn run() -> Result<bool, String> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] || args == ["help"] {
-        println!("{HELP}");
+        out(format_args!("{HELP}"));
         return Ok(true);
     }
     let command = args.remove(0);
@@ -99,13 +128,13 @@ fn run() -> Result<bool, String> {
                     .map_err(|e| e.to_string())?
                     .map(|p| p.definition().forms.len())
                     .unwrap_or(0);
-                println!(
+                out(format_args!(
                     "{}\t{}\t{}\t{} usage branches",
                     m.id(),
                     m.name_ar(),
                     m.status().name_ar(),
                     count
-                );
+                ));
             }
             Ok(true)
         }
@@ -142,7 +171,7 @@ fn run() -> Result<bool, String> {
                 .flat_map(|s| s.words[0].iter())
                 .map(|b| if *b == 1 { '/' } else { '0' })
                 .collect();
-            println!("{s} | {a}");
+            out(format_args!("{s} | {a}"));
             Ok(true)
         }
         "scan" if positional.len() == 2 => {
@@ -167,12 +196,12 @@ fn run() -> Result<bool, String> {
                                 .collect::<Vec<_>>()
                                 .join(" + ")
                         };
-                        println!(
+                        out(format_args!(
                             "  {end}: {} · {changes} · {}..{}",
                             foot.base.name_ar(),
                             foot.span.start,
                             foot.span.end
-                        );
+                        ));
                     }
                 }
             }
@@ -228,12 +257,40 @@ fn main() -> ExitCode {
     match run() {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => {
-            println!("No match in the selected profiles.");
+            out(format_args!("No match in the selected profiles."));
             ExitCode::from(1)
         }
         Err(e) => {
             eprintln!("{e}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct ClosedPipe;
+
+    impl Write for ClosedPipe {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_closed_pipe_ends_the_run_without_a_panic() {
+        assert!(!write_line(&mut ClosedPipe, format_args!("watad meters")));
+    }
+
+    #[test]
+    fn an_open_pipe_gets_the_line() {
+        let mut buf: Vec<u8> = Vec::new();
+        assert!(write_line(&mut buf, format_args!("1\tالبسيط")));
+        assert_eq!(buf, "1\tالبسيط\n".as_bytes());
     }
 }
