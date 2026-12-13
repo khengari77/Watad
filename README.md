@@ -107,7 +107,11 @@ cargo fmt --all --check
 PROPTEST_CASES=512 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
+scripts/smoke.sh   # runs the examples and the quick-start commands above
 ```
+
+Pull requests also run `cargo mutants --in-diff` on the changed lines: new
+or changed code needs a test that fails when that code is altered.
 
 ## License
 

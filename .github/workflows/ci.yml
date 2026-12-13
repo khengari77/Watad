@@ -2,7 +2,17 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -10,13 +20,12 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.92.0"
-          components: rustfmt, clippy
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -25,27 +34,62 @@ jobs:
         run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
-      - name: Doctests
-        run: cargo test --workspace --doc --locked
-      - name: Test
+      - name: Test (unit, integration and doctests)
         run: cargo test --workspace --locked
+      - name: Examples and README commands
+        run: scripts/smoke.sh
       - name: Classifier regression tests
         run: PYTHONDONTWRITEBYTECODE=1 python3 formal/test_check_verus.py
 
+  # New or changed code must be checked by a test that fails when the code is
+  # changed. Verus-checked bodies are invisible to cargo-mutants; the
+  # verus-proof job covers those.
+  mutants:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - name: Install cargo-mutants
+        run: cargo install --locked cargo-mutants@27.1.0
+      - name: Mutants in the changed lines
+        run: |
+          git diff "origin/${{ github.base_ref }}...HEAD" -- '*.rs' > "$RUNNER_TEMP/pr.diff"
+          if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then
+            echo "No Rust changes."
+            exit 0
+          fi
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --test-workspace=true \
+            --timeout 120 -j 2 --output "$RUNNER_TEMP"
+      - name: Upload mutation report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutants
+          path: ${{ runner.temp }}/mutants.out
+
   verus-proof:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.92.0"
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update --profile minimal
       - name: Fetch workspace test dependencies
         run: cargo fetch --locked
-      - name: Install pinned Verus and its Rust toolchain
+      - name: Install the Verus release pinned in formal/verus/toolchain.json
         run: |
-          rustup toolchain install 1.98.1 --profile minimal --no-self-update
-          curl -fL --retry 3 -o "$RUNNER_TEMP/verus.zip" https://github.com/verus-lang/verus/releases/download/release/0.2026.10.04.426d8b0/verus-0.2026.10.04.426d8b0-x86-linux.zip
-          printf '%s  %s\n' 624018662868563a7bec0dd07be5e4dd0c3d61124b4b55105765884bf2d4d1a0 "$RUNNER_TEMP/verus.zip" | sha256sum -c -
+          pin=formal/verus/toolchain.json
+          rust=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["rust"])' "$pin")
+          url=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["linux_x86_64"]["url"])' "$pin")
+          sha=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["linux_x86_64"]["sha256"])' "$pin")
+          rustup toolchain install "$rust" --profile minimal --no-self-update
+          curl -fL --retry 3 -o "$RUNNER_TEMP/verus.zip" "$url"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/verus.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/verus.zip" -d "$RUNNER_TEMP/verus"
       - name: Verify shared types and checker, compile, test integration, and reject changed rules
         run: python3 -u formal/check-verus.py --verus "$RUNNER_TEMP/verus/verus-x86-linux/verus" --negative-control
