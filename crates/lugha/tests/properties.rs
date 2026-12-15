@@ -48,8 +48,10 @@ proptest! {
     }
 }
 
-/// Every checked zihaf that succeeds strikes the second letter of a سبب, in
-/// original coordinates, for simple and compound zihaf alike.
+/// Every checked zihaf that succeeds targets the second letter of a سبب, for
+/// simple and compound zihaf alike. This is a kernel-free statement of the
+/// branch logic in `apply_zihaf_checked`; `morphology.rs` compares the same
+/// operations against the Verus kernel, which is the stronger check.
 #[test]
 fn checked_zihaf_successes_strike_only_the_second_letter_of_a_sabab() {
     let mut successes = 0;
@@ -76,5 +78,6 @@ fn checked_zihaf_successes_strike_only_the_second_letter_of_a_sabab() {
             }
         }
     }
-    assert!(successes > 0);
+    // Pinned: a change in ownership data shows up as a different count.
+    assert_eq!(successes, 27);
 }
