@@ -36,11 +36,10 @@ facts independently, including for a one-foot form.
 
 `Zihaf` and `Illa` name mechanical changes. Ownership-checked operations reject
 zihaf targets within watads and preserve original coordinates for compounds.
-Position-aware structural derivation additionally checks scope.
 
 The profile path uses named `Change` recipes compiled into original-letter
-programs. See [transformations](../spec/transformations.md) and
-[one-foot structural replay](../spec/derivation.md). Mechanical applicability
+programs. The checked `verse::Certificate` is the only replayable derivation
+format. See [transformations](../spec/transformations.md). Mechanical applicability
 alone does not establish a meter's historical permission.
 
 ## 5. Profiles and certificates — `watad-lugha`, `watad-checker`

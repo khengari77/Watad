@@ -151,5 +151,4 @@ A complete negative exhausts the declared finite search. There is no heuristic
 cutoff reported as no-match. Exact search can be exponential; allocation failure
 and process limits are environmental limits, not language results.
 
-See [transformations](../spec/transformations.md) for named mechanics and
-[structural replay](../spec/derivation.md) for the one-foot API.
+See [transformations](../spec/transformations.md) for named mechanics.
