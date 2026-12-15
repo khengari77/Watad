@@ -39,7 +39,8 @@ for any of the 22 rotations.
 
 `MeterProfile` owns immutable authority. `definition()` exposes source recipes;
 `structured()` exposes original-base/program data; `kernel()` exposes the
-lowered finite language. `is_circle_bound()` reports circle-origin binding.
+lowered finite language. `is_circle_bound()` reports circle-origin binding; it
+is always true for a `MeterProfile`, whose only constructor binds the circle.
 
 Circle profiles use family `1000 + meter.id()` with revision `1`; usage profiles
 use `2000 + meter.id()`. The compact Madid, Wafir, Ramal, Khafif and Mujtath
