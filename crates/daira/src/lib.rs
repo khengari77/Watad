@@ -8,7 +8,7 @@
 //! name coverage, preserved counts and segmentation consistency. Data and
 //! source conventions are documented in `spec/circles.md`.
 #![cfg_attr(not(test), no_std)]
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;

@@ -14,7 +14,7 @@
 //! attested feet; circles and meters live in `watad-daira`. Design of record:
 //! `docs/TYPES.md`. Data and sources: `spec/circles.md`.
 #![cfg_attr(not(test), no_std)]
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;

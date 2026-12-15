@@ -1,4 +1,4 @@
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 use std::process::ExitCode;
 use watad_lugha::{
     catalog,

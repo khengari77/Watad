@@ -1,0 +1,12 @@
+[package]
+name = "watad-gate-scan"
+description = "Flags code that cargo-mutants would skip without saying so."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+syn = { version = "2", features = ["full", "visit"] }

@@ -40,6 +40,31 @@ jobs:
         run: cargo test --workspace --locked
       - name: Examples and copies of the README commands
         run: scripts/smoke.sh
+      - name: Code the mutants gate cannot see
+        # Runs on every push as well as on pull requests, so main is known to
+        # be clean. gate-scan applies cargo-mutants' own skip rules to the
+        # syntax tree of every crate's src, so comments do not hide anything.
+        run: cargo run -q -p watad-gate-scan --locked
+      - name: Files and workflow wiring the gate depends on
+        run: |
+          status=0
+          flag() {
+            echo "::error::$1"
+            status=1
+          }
+          if git ls-files | grep -qE '(^|/)(\.cargo(/|$)|\.gitattributes$)'; then
+            flag "A .cargo path (config.toml, rustflags) or a .gitattributes file changes how the gate builds or reads the tree."
+          fi
+          # A step that reads steps.<id> of a step with no such id is
+          # silently skipped, which once disconnected the mutants gate.
+          for f in .github/workflows/*.yml; do
+            for id in $(grep -oE 'steps\.[A-Za-z_][A-Za-z0-9_-]*\.' "$f" | cut -d. -f2 | sort -u); do
+              if ! grep -qE "^[[:space:]]*(- )?id:[[:space:]]*$id[[:space:]]*$" "$f"; then
+                flag "$f reads steps.$id, but no step has id $id."
+              fi
+            done
+          done
+          exit "$status"
       - name: Classifier regression tests
         run: PYTHONDONTWRITEBYTECODE=1 python3 formal/test_check_verus.py
 
@@ -60,6 +85,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Diff against the base branch
+        id: diff
         # --text etc.: a NUL byte or a .gitattributes entry must not turn a
         # Rust file into "Binary files differ", which cargo-mutants reads as
         # no change at all.
@@ -72,43 +98,13 @@ jobs:
           else
             echo "No mutable Rust changes."
           fi
-      - name: Flag code the gate cannot see
-        # Checks the whole merged tree, which is clean on main, rather than the
-        # added lines, so splitting a token with a comment or a newline does not
-        # hide it. These are text checks: they catch mistakes, not a determined
-        # bypass, since a pull request can also edit this workflow.
-        run: |
-          status=0
-          flag() {
-            echo "::error::$1"
-            status=1
-          }
-          git ls-files > "$RUNNER_TEMP/files"
-          if grep -qE '(^|/)(\.cargo(/|$)|\.gitattributes$)' "$RUNNER_TEMP/files"; then
-            flag "A .cargo path or .gitattributes file changes how the gate reads the tree."
-          fi
-          if git grep -qwa mutants -- '*.rs'; then
-            flag "Rust code names mutants (for example mutants::skip)."
-          fi
-          if git grep -qwa rustfmt -- '*.rs'; then
-            flag "Rust code names rustfmt (for example rustfmt::skip)."
-          fi
-          if git grep -qwa unsafe -- '*.rs'; then
-            flag "Rust code uses unsafe, which cargo-mutants does not mutate."
-          fi
-          # cargo-mutants skips any item under an attribute whose path ends in
-          # `test`; a plain #[test] is compiled only into test builds.
-          if git grep -qaE '#!?\[[^]]*::[[:space:]]*test\b' -- '*.rs'; then
-            flag "Rust code has a path-qualified ...::test attribute."
-          fi
-          exit "$status"
       - name: Install the toolchain from rust-toolchain.toml
         if: steps.diff.outputs.rust == 'true'
         run: rustup toolchain install --no-self-update
       - name: Install cargo-mutants
         if: steps.diff.outputs.rust == 'true'
         run: cargo install --locked cargo-mutants@27.1.0
-      - name: Mutants in the touched functions
+      - name: Mutants on the changed lines
         if: steps.diff.outputs.rust == 'true'
         run: |
           cargo mutants --no-config --in-diff "$RUNNER_TEMP/pr.diff" --test-workspace=true \

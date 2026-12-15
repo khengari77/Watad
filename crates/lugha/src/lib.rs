@@ -25,7 +25,7 @@
 //! generic Verus-checked recognition/certificate/poem kernel. Profile identity,
 //! contexts, binding classes and terminal restrictions are explicit data.
 
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 pub mod catalog;
 pub mod meter;

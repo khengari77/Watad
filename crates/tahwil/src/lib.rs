@@ -24,7 +24,7 @@
 //! إلا في مفاعلتن» is attestation data, not structure.
 //!
 //! No `unwrap`/`panic` on any input: every entry point returns `Result`.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 use watad_types::{Beat, Foot, Role};
 pub mod program;

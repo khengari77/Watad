@@ -5,7 +5,7 @@
 //! implementation with Verus. Linguistic facts and named recipe construction
 //! remain external data/adapters. The general API does not dispatch on meter names.
 #![no_std]
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 extern crate alloc;
 

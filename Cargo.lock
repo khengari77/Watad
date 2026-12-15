@@ -349,6 +349,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "watad-gate-scan"
+version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "watad-lugha"
 version = "0.0.0"
 dependencies = [

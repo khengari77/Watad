@@ -1,6 +1,6 @@
 //! Exact recognition relative to explicitly supplied, validated profiles.
 //! Empty results exhaust those profiles; they make no claim about omitted usage.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 use core::ops::Range;
 use watad_lugha::meter::{Certificate, Error, MeterProfile, Scope};
 use watad_lugha::program::Change;
