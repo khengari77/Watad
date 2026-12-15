@@ -110,13 +110,19 @@ RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
 scripts/smoke.sh   # runs the examples and copies of the quick-start commands above
 ```
 
-Pull requests also run `cargo mutants --in-diff`: every mutant cargo-mutants
-generates in a function the pull request touches, outside `verus!`, must be
-caught by a workspace test. Touching a function brings in all of its mutants,
-including survivors that predate the change. Code inside `verus!` is held to
-its `ensures` clauses by the Verus job instead. Constants, data files and
-cargo-mutants' own operator limits are outside this check, and the job fails
-if a pull request adds `mutants::skip` or changes `.cargo/mutants.toml`.
+Pull requests also run `cargo mutants --in-diff`. Outside `verus!`, every
+mutant on a changed line must be caught by a workspace test, and so must the
+whole-body replacements of every function whose body changed. Other lines of a
+touched function are not re-checked, so an older survivor there stays until
+someone edits its line. cargo-mutants mutates only library and binary code:
+tests, examples and benches, constants, data files and anything beyond its own
+operators are outside this check. Code inside `verus!` is held by the Verus job
+to its `ensures` clauses, where it has them
+([#27](https://github.com/khengari77/Watad/issues/27) tracks enforcing that).
+The job also fails when a pull request changes `.cargo/mutants.toml` or adds
+`mutants::skip`, `rustfmt::skip` or a path-qualified `...::test` attribute;
+these checks match text, so they catch mistakes rather than prevent a
+deliberate bypass.
 
 ## License
 

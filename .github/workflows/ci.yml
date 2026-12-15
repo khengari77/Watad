@@ -43,9 +43,11 @@ jobs:
       - name: Classifier regression tests
         run: PYTHONDONTWRITEBYTECODE=1 python3 formal/test_check_verus.py
 
-  # Every mutant cargo-mutants generates in a function the pull request touches
-  # must be caught by a workspace test. Bodies inside `verus!` are invisible to
-  # cargo-mutants; the verus-proof job holds them to their `ensures` clauses.
+  # cargo-mutants --in-diff tests the mutants whose span meets a changed line:
+  # operator mutants on changed lines, and the whole-body replacements of every
+  # function whose body changed. Other lines of a touched function are not
+  # re-checked. Only lib and bin targets are mutated, and bodies inside `verus!`
+  # are invisible to cargo-mutants; the verus-proof job checks those.
   mutants:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -61,22 +63,35 @@ jobs:
         id: diff
         run: |
           git diff "origin/$BASE_REF...HEAD" -- '*.rs' > "$RUNNER_TEMP/pr.diff"
-          if [ -s "$RUNNER_TEMP/pr.diff" ]; then
+          # cargo-mutants never mutates tests, examples or benches.
+          if git diff --name-only "origin/$BASE_REF...HEAD" -- '*.rs' |
+              grep -qvE '(^|/)(tests|examples|benches)/'; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No Rust changes."
+            echo "No mutable Rust changes."
           fi
-      - name: Refuse changes that switch the gate off
+      - name: Flag changes that switch the gate off
+        # These match text, not syntax: they catch mistakes, not a determined
+        # bypass. rustfmt::skip is flagged because the check job's rustfmt run
+        # is what keeps the spellings below in normal form.
         run: |
           status=0
           if git diff --name-only "origin/$BASE_REF...HEAD" | grep -qE '(^|/)\.cargo/mutants\.toml$'; then
             echo "::error::This pull request changes the cargo-mutants configuration."
             status=1
           fi
-          if grep -E '^\+' "$RUNNER_TEMP/pr.diff" | grep -v '^+++' | grep -q 'mutants::skip'; then
-            echo "::error::This pull request adds a mutants::skip attribute."
-            status=1
-          fi
+          added=$(grep -E '^\+' "$RUNNER_TEMP/pr.diff" | grep -v '^+++' || true)
+          flag() {
+            if printf '%s\n' "$added" | grep -qE "$1"; then
+              echo "::error::This pull request adds $2."
+              status=1
+            fi
+          }
+          flag 'mutants[[:space:]]*::[[:space:]]*skip' 'a mutants::skip attribute'
+          flag 'rustfmt[[:space:]]*::[[:space:]]*skip' 'a rustfmt::skip attribute'
+          # cargo-mutants skips any item under an attribute whose path ends in
+          # `test`; a plain #[test] is compiled only into test builds.
+          flag '::[[:space:]]*test[[:space:]]*[](]' 'a path-qualified ...::test attribute'
           exit "$status"
       - name: Install the toolchain from rust-toolchain.toml
         if: steps.diff.outputs.rust == 'true'
@@ -96,6 +111,7 @@ jobs:
         with:
           name: mutants
           path: ${{ runner.temp }}/mutants.out
+          if-no-files-found: ignore
 
   verus-proof:
     runs-on: ubuntu-24.04
