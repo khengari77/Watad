@@ -1,6 +1,6 @@
 //! Whole-poem inference. Every result uses one externally selected profile,
 //! derives initial position from the verse index, and carries all verse witnesses.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 use watad_checker::{adapter::encode_beats, poem::Input};
 use watad_lugha::meter::{Certificate, Error, MeterProfile};
 use watad_types::Beat;

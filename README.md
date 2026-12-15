@@ -114,16 +114,21 @@ Pull requests also run `cargo mutants --in-diff`. Outside `verus!`, every
 mutant on a changed line must be caught by a workspace test, and so must the
 whole-body replacements of every function whose body changed. Other lines of a
 touched function are not re-checked, so an older survivor there stays until
-someone edits its line. cargo-mutants mutates only library and binary code:
-tests, examples and benches, `unsafe` code, other macro bodies, constants, data
-files and anything beyond its own operators are outside this check. Code inside
-`verus!` is held by the Verus job to its `ensures` clauses, where it has them
+someone edits its line. cargo-mutants mutates only library and binary code. It
+leaves out tests, examples and benches, methods named `new`, `impl Default`
+blocks, empty functions, other macro bodies, constants, data files and anything
+beyond its own operators. Code inside `verus!` is held by the Verus job to its
+`ensures` clauses, where it has them
 ([#27](https://github.com/khengari77/Watad/issues/27) tracks enforcing that).
-The job reads no cargo-mutants config file, and it fails if the tree has a
-`.cargo` path or a `.gitattributes` file, or if Rust code names `mutants`,
-`rustfmt` or `unsafe`, or has a path-qualified `...::test` attribute. These are
-text checks: they catch mistakes rather than prevent a deliberate bypass, and
-nothing stops a pull request from editing the workflow itself.
+The mutants job reads no cargo-mutants config file. On every push, the check
+job runs `tools/gate-scan`, which applies cargo-mutants' own skip rules to the
+syntax tree of each crate's `src` and fails on a path-qualified `...::test`
+attribute, an attribute naming `mutants`, a `cfg` naming `test` beyond
+`cfg(test)`, an `unsafe fn` or `include!`. Every crate root also has
+`#![forbid(unsafe_code)]`. The check job further fails on a `.cargo` path or a
+`.gitattributes` file, and on a workflow step that reads the output of a step
+id that does not exist. None of this stops a pull request from editing the
+workflow itself.
 
 ## License
 
