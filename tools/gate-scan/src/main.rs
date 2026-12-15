@@ -22,6 +22,11 @@
 //! position. What is left are std and dependency macros in statement or
 //! expression position, such as `assert!` or `vec!`: cargo-mutants does not
 //! mutate their arguments.
+//!
+//! cargo-mutants leaves `verus!` code to the Verus job, which holds an exec fn
+//! only to its `ensures` clause. So inside `verus!`, including a `verus!` block
+//! in a `macro_rules!` body, every exec fn must have one, and nothing may mark
+//! code Verus does not check: see [`HOLES`].
 #![forbid(unsafe_code)]
 
 use std::{
@@ -31,7 +36,7 @@ use std::{
     process::{Command, ExitCode},
 };
 
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use serde_json::Value;
 use syn::{
     Attribute, ImplItemMacro, ItemMacro, Macro, Signature, TraitItemMacro, UseRename, visit::Visit,
@@ -40,7 +45,8 @@ use syn::{
 /// Macros allowed in item position, each with the one file that may define
 /// a macro of that name (none for the two that must never be redefined).
 /// `verus!` code is held to its `ensures` clauses by the Verus job, and
-/// `macro_rules!` only defines a macro. The other three are `watad-types`
+/// `macro_rules!` only defines a macro (a `verus!` block in its body is
+/// scanned as `verus!` code). The other three are `watad-types`
 /// table macros that expand to `verus!` blocks (and, for `circle_seeds!`, one
 /// constant).
 const MACROS: [(&str, Option<&str>); 5] = [
@@ -58,6 +64,20 @@ fn allowed(name: &proc_macro2::Ident) -> Option<Option<&'static str>> {
         .find(|(m, _)| name == m)
         .map(|(_, home)| *home)
 }
+
+/// Words that, inside `verus!`, mark code or facts Verus takes on trust:
+/// `#[verifier::external]` and `external_body`, the external specification
+/// forms, axioms, `admit()` and `assume(..)`.
+const HOLES: [&str; 8] = [
+    "external",
+    "external_body",
+    "external_fn_specification",
+    "external_type_specification",
+    "assume_specification",
+    "axiom",
+    "admit",
+    "assume",
+];
 
 /// Target kinds cargo-mutants mutates (`should_mutate_target`).
 const KINDS: [&str; 7] = [
@@ -87,6 +107,10 @@ const LOCAL: &str = "a macro_rules! that gate-scan's MACROS does not name: cargo
 const INCLUDE: &str = "include!: cargo-mutants does not read the file it pastes in";
 const RAW: &str = "a raw identifier: gate-scan and cargo-mutants match names by spelling, \
      so r#path is not seen as path";
+const HOLE: &str = "a verus! item Verus takes on trust (external, external_body, an external \
+     specification, an axiom, admit or assume): cargo-mutants does not mutate it either";
+const NO_ENSURES: &str = "an exec fn inside verus! without ensures: neither cargo-mutants nor Verus \
+     tests what it computes (give it an ensures clause, or move it out of verus!)";
 const NO_FORBID: &str = "a target root without #![forbid(unsafe_code)]";
 const OUTSIDE: &str = "a lib or bin target outside its package's src: cargo-mutants mutates it, \
      but gate-scan does not read it";
@@ -164,18 +188,98 @@ fn includes(mac: &Macro) -> bool {
         .is_some_and(|s| s.ident == "include")
 }
 
+/// True if the tokens after `fn` name a function: an identifier, or a
+/// `macro_rules!` metavariable.
+fn named(next: Option<&TokenTree>) -> bool {
+    match next {
+        Some(TokenTree::Ident(_)) => true,
+        Some(TokenTree::Punct(p)) => p.as_char() == '$',
+        _ => false,
+    }
+}
+
+/// True if the modifiers just before a `fn` (words, and groups such as
+/// `pub(crate)` or `spec(checked)`) include `spec` or `proof`.
+fn ghost(before: &[TokenTree]) -> bool {
+    before
+        .iter()
+        .rev()
+        .take_while(|t| match t {
+            TokenTree::Ident(_) => true,
+            TokenTree::Group(g) => g.delimiter() == Delimiter::Parenthesis,
+            _ => false,
+        })
+        .any(|t| matches!(t, TokenTree::Ident(i) if i == "spec" || i == "proof"))
+}
+
+/// True if `before` ends with `verus !`.
+fn verus_call(before: &[TokenTree]) -> bool {
+    matches!(before, [.., TokenTree::Ident(id), TokenTree::Punct(bang)]
+        if id == "verus" && bang.as_char() == '!')
+}
+
+/// True if the signature that starts at `fn` has an `ensures` or `returns`
+/// clause before its body or its closing `;`.
+fn ensures(signature: &[TokenTree]) -> bool {
+    for t in signature {
+        match t {
+            TokenTree::Ident(i) if i == "ensures" || i == "returns" => return true,
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => return false,
+            TokenTree::Punct(p) if p.as_char() == ';' => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 impl Scan<'_> {
     /// A macro in item, impl or trait position. `include!` is flagged by
     /// `visit_macro`, in every position.
     fn invocation(&mut self, mac: &Macro) {
-        if !includes(mac)
-            && mac
-                .path
-                .segments
-                .last()
-                .is_none_or(|s| allowed(&s.ident).is_none())
-        {
+        let name = mac.path.segments.last();
+        if !includes(mac) && name.is_none_or(|s| allowed(&s.ident).is_none()) {
             self.found.push((mac.bang_token.span.start().line, MACRO));
+        }
+        if name.is_some_and(|s| s.ident == "verus") {
+            self.verus(mac.tokens.clone());
+        } else {
+            self.nested(mac.tokens.clone());
+        }
+    }
+
+    /// Scans each `verus! { .. }` in other macro tokens, such as a
+    /// `macro_rules!` body, as `verus!` code.
+    fn nested(&mut self, tokens: TokenStream) {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        for (i, t) in tokens.iter().enumerate() {
+            let TokenTree::Group(g) = t else { continue };
+            if verus_call(&tokens[..i]) {
+                self.verus(g.stream());
+            } else {
+                self.nested(g.stream());
+            }
+        }
+    }
+
+    /// Flags [`HOLES`] and exec fns without `ensures`.
+    fn verus(&mut self, tokens: TokenStream) {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        for (i, t) in tokens.iter().enumerate() {
+            match t {
+                TokenTree::Ident(id) if HOLES.iter().any(|h| id == h) => {
+                    self.found.push((id.span().start().line, HOLE));
+                }
+                TokenTree::Ident(id)
+                    if id == "fn"
+                        && named(tokens.get(i + 1))
+                        && !ghost(&tokens[..i])
+                        && !ensures(&tokens[i..]) =>
+                {
+                    self.found.push((id.span().start().line, NO_ENSURES));
+                }
+                TokenTree::Group(g) => self.verus(g.stream()),
+                _ => {}
+            }
         }
     }
 }
@@ -443,7 +547,7 @@ mod tests {
             #[doc = "mutants"]
             #[cfg_attr(verus_keep_ghost, verifier::opaque)]
             pub fn g() -> &'static str { include_str!("lib.rs") }
-            verus! { pub fn h() {} }
+            verus! { pub fn h() -> (r: u8) ensures r == 1 { 1 } spec fn s() -> u8 { 1 } }
             unit_atoms! { Watad { } }
             pub fn k() -> Vec<u8> { vec![keep!(1)] }
             use std::path::Path as P;
@@ -507,6 +611,49 @@ fn k() { include!(\"x.rs\"); let _ = include!(\"y.rs\"); }
                 (25, LOCAL),
                 (27, INCLUDE),
                 (27, INCLUDE),
+            ]
+        );
+    }
+
+    #[test]
+    fn verus_code_must_be_held_by_verus() {
+        let source = "\
+verus! {
+pub open spec fn s(x: u8) -> u8 { x } pub open spec(checked) fn c(x: u8) -> u8 { x }
+pub proof fn p() ensures true {}
+broadcast proof fn q() {}
+pub fn bad(x: u8) -> u8 { x }
+pub fn ok(x: u8) -> (r: u8) ensures r == x { x }
+pub(crate) proof fn ret(x: u8) -> u8 { x }
+fn later() requires true { proof { } }
+type F = fn(u8) -> u8;
+impl S { proof fn lemma() {} fn inner() {} }
+trait T { proof fn a(); fn b(); fn c() ensures true; }
+#[verifier::external_body]
+#[verifier(external)] pub fn e() ensures true {}
+proof fn ax() { admit(); assume(false); }
+pub assume_specification[ f ](x: u8) -> u8;
+proof { } fn after_block() {}
+}
+macro_rules! m { ($n:ident) => { verus! { fn $n() {} } } }
+macro_rules! n { () => { verus! { pub fn fine() returns 1 { 1 } } other! { fn plain() {} } } }
+";
+        assert_eq!(
+            lines(source),
+            [
+                (5, NO_ENSURES),
+                (8, NO_ENSURES),
+                (10, NO_ENSURES),
+                (11, NO_ENSURES),
+                (12, HOLE),
+                (13, HOLE),
+                (14, HOLE),
+                (14, HOLE),
+                (15, HOLE),
+                (16, NO_ENSURES),
+                (18, LOCAL),
+                (18, NO_ENSURES),
+                (19, LOCAL),
             ]
         );
     }

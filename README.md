@@ -125,8 +125,7 @@ someone edits its line. cargo-mutants mutates only library and binary code. It
 leaves out tests, examples and benches, methods named `new`, `impl Default`
 blocks, empty functions, other macro bodies, constants, data files and anything
 beyond its own operators. Code inside `verus!` is held by the Verus job to its
-`ensures` clauses, where it has them
-([#27](https://github.com/khengari77/Watad/issues/27) tracks enforcing that).
+`ensures` clauses instead, so gate-scan requires one on every exec fn there.
 The mutants job reads no cargo-mutants config file. On every push, the check
 job runs `tools/gate-scan`. It takes the lib and bin targets from
 `cargo metadata`, as cargo-mutants does, and fails unless each sits under its
@@ -138,7 +137,11 @@ tools would read as a different name. It fails on a `macro_rules!` other than
 the `watad-types` table macros, on `include!` anywhere, and on a macro
 invocation in item, impl or trait position other than `verus!` and those table
 macros. The arguments of std and dependency macros in statement or expression
-position, such as `assert!`, are not mutated. The check job also fails on a
+position, such as `assert!`, are not mutated. Inside `verus!`, including a
+`verus!` block in a `macro_rules!` body, it fails on an exec fn without
+`ensures` or `returns`, and on anything Verus takes on trust: `external`,
+`external_body`, the external specification forms, `axiom`, `admit` and
+`assume`. The check job also fails on a
 `.cargo` path or a `.gitattributes` file. None of this stops a pull request
 from editing the workflow itself.
 
