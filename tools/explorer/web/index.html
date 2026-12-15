@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>وتد — أطلس البحور</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><a class="brand" href="/">وتد<span>أطلس البحور</span></a><span class="internal">أداة داخلية</span><button id="reset">الدوائر الخمس ↗</button></header>
+  <main>
+    <div class="eyebrow">من الدائرة إلى البيت</div>
+    <h1>خريطة الإيقاع العربي</h1>
+    <p class="intro">ابدأ بإحدى الدوائر الخمس، ثم اتبع البحر وصورته إلى تفعيلاته وزحافاته وعلله.</p>
+    <div class="toolbar"><label><input id="unused" type="checkbox"> إظهار البحور المهملة</label><span id="summary"></span></div>
+    <section class="panel overview"><div id="overview" aria-label="رسم الدوائر والبحور"></div></section>
+    <section id="detail" class="hidden" aria-live="polite"></section>
+    <p id="status" role="status">جارٍ قراءة فهرس وتد…</p>
+    <footer>الرسم مشتق من الفهرس الذي يشغله الخادم. الأعداد هي صفوف الفهرس، وتشمل تفصيل البدائل والسياقات؛ لا تمثل عدد الأضرب التاريخية. الجواز هنا هو جواز الفهرس المختار، مع بقاء اختلاف المصادر خارج هذا العرض.</footer>
+  </main>
+</body>
+</html>

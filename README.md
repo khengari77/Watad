@@ -74,6 +74,11 @@ cargo run -p watad-qasida --example poem
 cargo doc --workspace --no-deps --open
 ```
 
+To browse the compiled catalog as an Arabic circle → meter → foot graph, run
+`cargo run -p watad-explorer` and open http://127.0.0.1:3030. It is a local,
+read-only development tool, outside the proof boundary; see
+[its README](tools/explorer/README.md).
+
 See the [API guide](docs/API.md) for profile selection, error semantics,
 contexts, certificates, and custom definitions. Workspace version `0.0.0`
 does not promise stable APIs or a stable certificate serialization format.
