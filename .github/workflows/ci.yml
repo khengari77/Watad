@@ -42,29 +42,15 @@ jobs:
         run: scripts/smoke.sh
       - name: Code the mutants gate cannot see
         # Runs on every push as well as on pull requests, so main is known to
-        # be clean. gate-scan applies cargo-mutants' own skip rules to the
-        # syntax tree of every crate's src, so comments do not hide anything.
+        # be clean. gate-scan reads every file cargo-mutants can visit and
+        # applies its skip rules to the syntax tree, so comments hide nothing.
         run: cargo run -q -p watad-gate-scan --locked
-      - name: Files and workflow wiring the gate depends on
+      - name: Files that change how the mutants gate builds or reads the tree
         run: |
-          status=0
-          flag() {
-            echo "::error::$1"
-            status=1
-          }
-          if git ls-files | grep -qE '(^|/)(\.cargo(/|$)|\.gitattributes$)'; then
-            flag "A .cargo path (config.toml, rustflags) or a .gitattributes file changes how the gate builds or reads the tree."
+          if git ls-files | grep -E '(^|/)(\.cargo(/|$)|\.gitattributes$)'; then
+            echo "::error::A .cargo path (config.toml, rustflags) or a .gitattributes file changes how the mutants gate builds or reads the tree."
+            exit 1
           fi
-          # A step that reads steps.<id> of a step with no such id is
-          # silently skipped, which once disconnected the mutants gate.
-          for f in .github/workflows/*.yml; do
-            for id in $(grep -oE 'steps\.[A-Za-z_][A-Za-z0-9_-]*\.' "$f" | cut -d. -f2 | sort -u); do
-              if ! grep -qE "^[[:space:]]*(- )?id:[[:space:]]*$id[[:space:]]*$" "$f"; then
-                flag "$f reads steps.$id, but no step has id $id."
-              fi
-            done
-          done
-          exit "$status"
       - name: Classifier regression tests
         run: PYTHONDONTWRITEBYTECODE=1 python3 formal/test_check_verus.py
 
@@ -84,8 +70,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Diff against the base branch
-        id: diff
+      - name: Mutants on the changed lines
+        # One step, so no `if:` depends on another step's output: a missing id
+        # or a misspelt output once made every gated step skip silently.
         # --text etc.: a NUL byte or a .gitattributes entry must not turn a
         # Rust file into "Binary files differ", which cargo-mutants reads as
         # no change at all.
@@ -93,20 +80,12 @@ jobs:
           git diff --text --no-ext-diff --no-textconv "origin/$BASE_REF...HEAD" -- '*.rs' > "$RUNNER_TEMP/pr.diff"
           git diff --name-only "origin/$BASE_REF...HEAD" -- '*.rs' > "$RUNNER_TEMP/changed"
           # cargo-mutants never mutates a crate's tests, examples or benches.
-          if grep -qvE '^((crates|tools)/[^/]+/)?(tests|examples|benches)/' "$RUNNER_TEMP/changed"; then
-            echo "rust=true" >> "$GITHUB_OUTPUT"
-          else
+          if ! grep -qvE '^((crates|tools)/[^/]+/)?(tests|examples|benches)/' "$RUNNER_TEMP/changed"; then
             echo "No mutable Rust changes."
+            exit 0
           fi
-      - name: Install the toolchain from rust-toolchain.toml
-        if: steps.diff.outputs.rust == 'true'
-        run: rustup toolchain install --no-self-update
-      - name: Install cargo-mutants
-        if: steps.diff.outputs.rust == 'true'
-        run: cargo install --locked cargo-mutants@27.1.0
-      - name: Mutants on the changed lines
-        if: steps.diff.outputs.rust == 'true'
-        run: |
+          rustup toolchain install --no-self-update
+          cargo install --locked cargo-mutants@27.1.0
           cargo mutants --no-config --in-diff "$RUNNER_TEMP/pr.diff" --test-workspace=true \
             --timeout 120 -j 2 --output "$RUNNER_TEMP"
       - name: Upload mutation report

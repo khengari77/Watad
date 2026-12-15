@@ -121,14 +121,15 @@ beyond its own operators. Code inside `verus!` is held by the Verus job to its
 `ensures` clauses, where it has them
 ([#27](https://github.com/khengari77/Watad/issues/27) tracks enforcing that).
 The mutants job reads no cargo-mutants config file. On every push, the check
-job runs `tools/gate-scan`, which applies cargo-mutants' own skip rules to the
-syntax tree of each crate's `src` and fails on a path-qualified `...::test`
-attribute, an attribute naming `mutants`, a `cfg` naming `test` beyond
-`cfg(test)`, an `unsafe fn` or `include!`. Every crate root also has
-`#![forbid(unsafe_code)]`. The check job further fails on a `.cargo` path or a
-`.gitattributes` file, and on a workflow step that reads the output of a step
-id that does not exist. None of this stops a pull request from editing the
-workflow itself.
+job runs `tools/gate-scan`. It takes the lib and bin targets from
+`cargo metadata`, as cargo-mutants does, and fails unless each sits under its
+package's `src` with `#![forbid(unsafe_code)]`. It rejects `#[path]`, so every
+module cargo-mutants follows is under some `src`, and in every `.rs` file there
+it fails on a path-qualified `...::test` attribute, an attribute naming
+`mutants`, an `unsafe fn`, and a macro invocation in item position other than
+`verus!` and the `watad-types` table macros. The check job also fails on a
+`.cargo` path or a `.gitattributes` file. None of this stops a pull request
+from editing the workflow itself.
 
 ## License
 
