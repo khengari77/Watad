@@ -116,6 +116,8 @@ fn body(meter: MeterName, base: FootId) -> Vec<Vec<Change>> {
         Ramal => vec![vec![Z(Khabn)], vec![Z(Kaf)], vec![Z(Khabn), Z(Kaf)]],
         Khafif => vec![vec![Z(Khabn)], vec![Z(Kaf)]],
         Munsarih => vec![vec![Z(Khabn)], vec![Z(Tayy)]],
+        // Obligatory change: a non-final Mudari foot is never سالم. These are
+        // alternatives, so qabd and kaff cannot strike that foot together.
         Mudari => return vec![vec![Z(Qabd)], vec![Z(Kaf)]],
         Muqtadab => return vec![vec![Z(Tayy)], vec![Z(Khabn)]],
         Mujtathth => vec![vec![Z(Khabn)], vec![Z(Kaf)], vec![Z(Khabn), Z(Kaf)]],
@@ -437,14 +439,6 @@ pub fn hashimi(meter: MeterName) -> Result<Option<MeterProfile>, meter::Error> {
         .enumerate()
         .map(|(i, (n, a, d))| branch(meter, *n, a, d, i as u16))
         .collect();
-    // Obligatory change: the first foot of Mudari is never سالم. These are
-    // alternatives, so qabd and kaff cannot strike that foot together.
-    if meter == Mudari {
-        for f in &mut forms {
-            f.sadr[0] = vec![vec![Z(Qabd)], vec![Z(Kaf)]];
-            f.ajuz[0] = f.sadr[0].clone();
-        }
-    }
     // Tashith is optional and does not establish a different binding class.
     if meter == Mujtathth || meter == Khafif {
         for f in &mut forms {
