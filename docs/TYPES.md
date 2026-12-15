@@ -29,8 +29,9 @@ transformations; a display label never performs that edit implicitly.
 
 `MeterForm` composes bounded circle segments with a terminal-shape label.
 Its accessors expose actual units and feet. `TerminalRole::{Arud, Darb}`
-identifies a hemistich end. `PositionContext` preserves initial and terminal
-facts independently, including for a one-foot form.
+identifies a hemistich end. `PositionContext` is a descriptive accessor that
+keeps initial and terminal facts apart, including for a one-foot form; nothing
+downstream relies on it, and the kernel uses its own compiled positions.
 
 ## 4. Mechanical changes — `watad-tahwil`
 
@@ -38,9 +39,10 @@ facts independently, including for a one-foot form.
 zihaf targets within watads and preserve original coordinates for compounds.
 
 The profile path uses named `Change` recipes compiled into original-letter
-programs. The checked `verse::Certificate` is the only replayable derivation
-format. See [transformations](../spec/transformations.md). Mechanical applicability
-alone does not establish a meter's historical permission.
+programs. The checked `verse::Certificate` is the only replayable per-foot
+transformation format. See [transformations](../spec/transformations.md).
+Mechanical applicability alone does not establish a meter's historical
+permission.
 
 ## 5. Profiles and certificates — `watad-lugha`, `watad-checker`
 
