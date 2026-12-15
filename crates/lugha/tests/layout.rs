@@ -90,7 +90,10 @@ fn equal_surface_feet_cannot_forge_circle_or_profile_ownership() {
     assert!(!layout::check(c, r, n, &wrong));
     // The corrupted words remain well-formed generic feet and have exactly
     // the same beats. Circle-bound construction must still reject them.
-    assert!(Profile::new(definition(m, true), Requirements { groups: vec![] }).is_ok());
+    // Without a circle, construction succeeds but records no circle origin.
+    let unbound = Profile::new(definition(m, true), Requirements { groups: vec![] }).unwrap();
+    assert!(!unbound.is_circle_bound());
+    assert!(unbound.origin().is_none());
     assert!(
         Profile::new_bound(
             definition(m, true),

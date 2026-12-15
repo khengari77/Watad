@@ -307,6 +307,7 @@ name = "watad-qasida"
 version = "0.0.0"
 dependencies = [
  "watad-checker",
+ "watad-daira",
  "watad-lugha",
  "watad-types",
 ]
