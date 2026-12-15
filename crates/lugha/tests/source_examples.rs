@@ -82,6 +82,13 @@ fn obligatory_changes_and_single_line_layouts_are_not_guessed() {
     let p = catalog::hashimi(Mudari).unwrap().unwrap();
     let bad = word("//0/0/0 /0//0/0");
     assert!(p.recognize(scope, &bad, &bad).unwrap().is_none());
+    // مراقبة: القبض and الكف never strike the first مفاعيلن together.
+    let both = word("//0// /0//0/0");
+    assert!(p.recognize(scope, &both, &both).unwrap().is_none());
+    for one in ["//0//0 /0//0/0", "//0/0/ /0//0/0"] {
+        let one = word(one);
+        assert!(p.recognize(scope, &one, &one).unwrap().is_some());
+    }
     for (meter, line) in [
         (Rajaz, "/0/0//0 /0/0//0 /0/0//0"),
         (Rajaz, "/0/0//0 /0/0//0"),

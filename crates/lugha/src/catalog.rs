@@ -116,8 +116,9 @@ fn body(meter: MeterName, base: FootId) -> Vec<Vec<Change>> {
         Ramal => vec![vec![Z(Khabn)], vec![Z(Kaf)], vec![Z(Khabn), Z(Kaf)]],
         Khafif => vec![vec![Z(Khabn)], vec![Z(Kaf)]],
         Munsarih => vec![vec![Z(Khabn)], vec![Z(Tayy)]],
-        // Obligatory change: a non-final Mudari foot is never سالم. These are
-        // alternatives, so qabd and kaff cannot strike that foot together.
+        // Obligatory change: the first مفاعيلن carries القبض or الكف (مراقبة),
+        // never سالم and never both. Every Mudari form has two feet, so this
+        // body slot is always that مفاعيلن.
         Mudari => return vec![vec![Z(Qabd)], vec![Z(Kaf)]],
         Muqtadab => return vec![vec![Z(Tayy)], vec![Z(Khabn)]],
         Mujtathth => vec![vec![Z(Khabn)], vec![Z(Kaf)], vec![Z(Khabn), Z(Kaf)]],
