@@ -155,15 +155,21 @@ pub open spec fn adds_suffix(i: Illa) -> bool {
 }
 
 impl LetterPos {
+    pub closed spec fn spec_one_based(self) -> u8 { self.0 }
+
     /// 1-based index into the letter stream.
-    pub const fn one_based(self) -> u8 {
+    pub const fn one_based(self) -> (n: u8)
+        ensures n == self.spec_one_based(),
+    {
         self.0
     }
 }
 
 impl Zihaf {
     /// The struck letter position (1-based).
-    pub const fn position(self) -> LetterPos {
+    pub const fn position(self) -> (p: LetterPos)
+        ensures p.spec_one_based() == zihaf_index(self) + 1,
+    {
         match self {
             Zihaf::Khabn | Zihaf::Idmar | Zihaf::Waqs => LetterPos(2),
             Zihaf::Tayy => LetterPos(4),
@@ -173,7 +179,9 @@ impl Zihaf {
     }
 
     /// The precondition on the struck letter.
-    pub const fn precondition(self) -> Precondition {
+    pub const fn precondition(self) -> (p: Precondition)
+        ensures p == (if zihaf_expected(self) == 0 { Precondition::Sakin } else { Precondition::Mutaharrik }),
+    {
         match self {
             Zihaf::Khabn | Zihaf::Tayy | Zihaf::Qabd | Zihaf::Kaf => Precondition::Sakin,
             Zihaf::Idmar | Zihaf::Waqs | Zihaf::Asb | Zihaf::Aql => Precondition::Mutaharrik,
@@ -181,7 +189,9 @@ impl Zihaf {
     }
 
     /// The operation on the struck letter.
-    pub const fn operation(self) -> Operation {
+    pub const fn operation(self) -> (o: Operation)
+        ensures o == zihaf_action(self),
+    {
         match self {
             Zihaf::Khabn | Zihaf::Waqs | Zihaf::Tayy | Zihaf::Qabd | Zihaf::Aql | Zihaf::Kaf => {
                 Operation::Delete
