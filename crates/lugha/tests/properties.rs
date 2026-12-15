@@ -1,53 +1,10 @@
-//! Generated invariants and adversarial traces, with shrinkable persisted seeds.
+//! Generated invariants, with shrinkable persisted seeds, and exhaustive
+//! ownership checks over every foot.
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
-use watad_daira::{CircleId, MeterForm, TerminalRole, TerminalShape};
-use watad_lugha::derivation::{DerivationError, check_structural_trace, derive_structural_foot};
-use watad_lugha::{CompoundZihaf, Illa, Op, Zihaf};
+use watad_lugha::{CompoundZihaf, Zihaf};
+use watad_tahwil::{apply_compound_checked, apply_zihaf_checked};
 use watad_types::{Beat, Foot, FootId};
-
-fn operation() -> impl Strategy<Value = Option<Op>> {
-    let mut all = vec![None];
-    all.extend(Zihaf::ALL.map(|z| Some(Op::Zihaf(z))));
-    all.extend(CompoundZihaf::ALL.map(|c| Some(Op::Compound(c))));
-    all.extend(Illa::ALL.map(|i| Some(Op::Illa(i))));
-    proptest::sample::select(all)
-}
-
-fn generated_form() -> impl Strategy<Value = MeterForm> {
-    (
-        prop::collection::vec(
-            (0usize..5, any::<usize>(), prop_oneof![1usize..5, Just(255)]),
-            1..=4,
-        ),
-        0usize..5,
-    )
-        .prop_map(|(segments, shape)| {
-            let segments: Vec<_> = segments
-                .into_iter()
-                .map(|(c, r, reps)| {
-                    let circle = CircleId::from_id(c);
-                    (circle, r % circle.period(), reps)
-                })
-                .collect();
-            let shape = [
-                TerminalShape::Tamam,
-                TerminalShape::Majzu,
-                TerminalShape::Maqsor,
-                TerminalShape::Manhuk,
-                TerminalShape::Mansur,
-            ][shape];
-            MeterForm::new(&segments, shape).unwrap()
-        })
-}
-
-fn terminal(darb: bool) -> TerminalRole {
-    if darb {
-        TerminalRole::Darb
-    } else {
-        TerminalRole::Arud
-    }
-}
 
 proptest! {
     #![proptest_config(ProptestConfig {
@@ -89,55 +46,35 @@ proptest! {
         prop_assert!(origin.offset < origin.unit.beat_count());
         prop_assert!(foot.unit_at_letter(total.saturating_add(input)).is_none());
     }
+}
 
-    #[test]
-    fn generated_structural_successes_replay(f in generated_form(), index in any::<usize>(), darb in any::<bool>(), op in operation()) {
-        let index = index % f.foot_count();
-        let terminal = terminal(darb);
-        if let Ok(derived) = derive_structural_foot(&f, terminal, index, op) {
-            let replayed = check_structural_trace(&f, terminal, derived.trace()).unwrap();
-            prop_assert_eq!(derived.beats(), replayed.beats());
-            prop_assert_eq!(derived.position(), replayed.position());
-            prop_assert_eq!(derived.trace().base, f.foot_at(index));
-            prop_assert_eq!(derived.position().endpoint, if index == f.terminal_hook() { Some(terminal) } else { None });
-            let simple: Vec<_> = match op {
-                Some(Op::Zihaf(z)) => vec![z],
-                Some(Op::Compound(c)) => c.components().to_vec(),
-                _ => vec![],
-            };
-            for z in simple {
-                let origin = Foot::of(derived.trace().base).unit_at_letter(z.position().one_based() as usize - 1).unwrap();
-                prop_assert!(origin.unit.is_sabab());
-                prop_assert_eq!(origin.offset, 1);
+/// Every checked zihaf that succeeds strikes the second letter of a سبب, in
+/// original coordinates, for simple and compound zihaf alike.
+#[test]
+fn checked_zihaf_successes_strike_only_the_second_letter_of_a_sabab() {
+    let mut successes = 0;
+    for id in 0..11 {
+        let foot = Foot::of(FootId::from_id(id));
+        let mut targets: Vec<Vec<Zihaf>> = Vec::new();
+        for z in Zihaf::ALL {
+            if apply_zihaf_checked(foot, z).is_ok() {
+                targets.push(vec![z]);
+            }
+        }
+        for c in CompoundZihaf::ALL {
+            if apply_compound_checked(foot, c).is_ok() {
+                targets.push(c.components().to_vec());
+            }
+        }
+        for zihafs in targets {
+            successes += 1;
+            for z in zihafs {
+                let at = z.position().one_based() as usize - 1;
+                let origin = foot.unit_at_letter(at).unwrap();
+                assert!(origin.unit.is_sabab(), "{id} {z:?}");
+                assert_eq!(origin.offset, 1, "{id} {z:?}");
             }
         }
     }
-
-    #[test]
-    fn altered_output_never_replays(f in generated_form(), index in any::<usize>(), darb in any::<bool>(), mutation in 0u8..3) {
-        let terminal = terminal(darb);
-        let mut trace = derive_structural_foot(&f, terminal, index % f.foot_count(), None).unwrap().into_trace();
-        match mutation {
-            0 => {
-                let at = index % trace.output.len();
-                trace.output[at] = if trace.output[at] == Beat::Sakin { Beat::Mutaharrik } else { Beat::Sakin };
-            }
-            1 => trace.output = trace.output[..trace.output.len() - 1].into(),
-            _ => trace.output = trace.output.iter().copied().chain([Beat::Sakin]).collect(),
-        }
-        prop_assert_eq!(check_structural_trace(&f, terminal, &trace).unwrap_err(), DerivationError::OutputMismatch);
-    }
-
-    #[test]
-    fn forged_identity_or_context_never_replays(f in generated_form(), index in any::<usize>(), darb in any::<bool>(), mutation in 0u8..3) {
-        let terminal = terminal(darb);
-        let mut trace = derive_structural_foot(&f, terminal, index % f.foot_count(), None).unwrap().into_trace();
-        match mutation {
-            0 => trace.base = FootId::from_id((trace.base.id() + 1) % 11),
-            1 => trace.terminal = if darb { TerminalRole::Arud } else { TerminalRole::Darb },
-            _ => trace.foot_index = usize::MAX,
-        }
-        prop_assert!(check_structural_trace(&f, terminal, &trace).is_err());
-    }
-
+    assert!(successes > 0);
 }

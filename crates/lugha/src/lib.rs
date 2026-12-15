@@ -24,13 +24,10 @@
 //! [`meter`] and [`catalog`] expose circle-bound source profiles through the
 //! generic Verus-checked recognition/certificate/poem kernel. Profile identity,
 //! contexts, binding classes and terminal restrictions are explicit data.
-//!
-//! [`derivation`] binds structural transformations to generated forms and checks
-//! replayable single-foot traces. It does not decide linguistic permissions.
+
 #![deny(unsafe_code)]
 
 pub mod catalog;
-pub mod derivation;
 pub mod meter;
 pub mod program;
 
@@ -84,8 +81,8 @@ impl Op {
     /// restrictions and the attestation tables entirely (it delegates to the
     /// non-validating `watad-tahwil` primitives); it does not check that the
     /// operation is permitted for this foot, position, meter or form. It must
-    /// not be used as a legality oracle. For form-bound structural checking use
-    /// [`derivation::derive_structural_foot`]; linguistic permission still
+    /// not be used as a legality oracle. Use the ownership-checked
+    /// `watad_tahwil::apply_zihaf_checked` for structure; linguistic permission
     /// requires a selected profile and the `meter::MeterProfile` certificate path.
     pub fn apply(self, base: FootId) -> Result<Box<[Beat]>, OpError> {
         let foot = Foot::of(base);

@@ -625,8 +625,8 @@ pub fn simple_target_positions() -> &'static [LetterPos] {
 /// The scope of an عِلَّة in a given foot position, per the sources.
 ///
 /// Kharm requires the initial position. Other named illa require an endpoint.
-/// This coarse role API cannot express simultaneous initial/terminal flags;
-/// form-bound derivation handles that case using PositionContext.
+/// This coarse role API cannot express simultaneous initial/terminal flags
+/// (a one-foot form); `watad_daira::PositionContext` carries both.
 pub const fn illa_scope(role: Role, illa: Illa) -> IllaScope {
     if matches!(illa, Illa::Kharm) {
         if matches!(role, Role::Ibtida) {
