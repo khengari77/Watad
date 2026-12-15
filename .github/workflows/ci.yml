@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install --no-self-update
       - name: Format
@@ -41,32 +43,55 @@ jobs:
       - name: Classifier regression tests
         run: PYTHONDONTWRITEBYTECODE=1 python3 formal/test_check_verus.py
 
-  # New or changed code must be checked by a test that fails when the code is
-  # changed. Verus-checked bodies are invisible to cargo-mutants; the
-  # verus-proof job covers those.
+  # Every mutant cargo-mutants generates in a function the pull request touches
+  # must be caught by a workspace test. Bodies inside `verus!` are invisible to
+  # cargo-mutants; the verus-proof job holds them to their `ensures` clauses.
   mutants:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      BASE_REF: ${{ github.base_ref }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - name: Diff against the base branch
+        id: diff
+        run: |
+          git diff "origin/$BASE_REF...HEAD" -- '*.rs' > "$RUNNER_TEMP/pr.diff"
+          if [ -s "$RUNNER_TEMP/pr.diff" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Rust changes."
+          fi
+      - name: Refuse changes that switch the gate off
+        run: |
+          status=0
+          if git diff --name-only "origin/$BASE_REF...HEAD" | grep -qE '(^|/)\.cargo/mutants\.toml$'; then
+            echo "::error::This pull request changes the cargo-mutants configuration."
+            status=1
+          fi
+          if grep -E '^\+' "$RUNNER_TEMP/pr.diff" | grep -v '^+++' | grep -q 'mutants::skip'; then
+            echo "::error::This pull request adds a mutants::skip attribute."
+            status=1
+          fi
+          exit "$status"
       - name: Install the toolchain from rust-toolchain.toml
+        if: steps.diff.outputs.rust == 'true'
         run: rustup toolchain install --no-self-update
       - name: Install cargo-mutants
+        if: steps.diff.outputs.rust == 'true'
         run: cargo install --locked cargo-mutants@27.1.0
-      - name: Mutants in the changed lines
+      - name: Mutants in the touched functions
+        if: steps.diff.outputs.rust == 'true'
         run: |
-          git diff "origin/${{ github.base_ref }}...HEAD" -- '*.rs' > "$RUNNER_TEMP/pr.diff"
-          if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then
-            echo "No Rust changes."
-            exit 0
-          fi
           cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --test-workspace=true \
             --timeout 120 -j 2 --output "$RUNNER_TEMP"
       - name: Upload mutation report
-        if: failure()
+        # A timeout cancels the job; keep the partial report then too.
+        if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mutants
@@ -77,6 +102,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install --no-self-update --profile minimal
       - name: Fetch workspace test dependencies

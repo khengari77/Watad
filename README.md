@@ -107,11 +107,16 @@ cargo fmt --all --check
 PROPTEST_CASES=512 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
-scripts/smoke.sh   # runs the examples and the quick-start commands above
+scripts/smoke.sh   # runs the examples and copies of the quick-start commands above
 ```
 
-Pull requests also run `cargo mutants --in-diff` on the changed lines: new
-or changed code needs a test that fails when that code is altered.
+Pull requests also run `cargo mutants --in-diff`: every mutant cargo-mutants
+generates in a function the pull request touches, outside `verus!`, must be
+caught by a workspace test. Touching a function brings in all of its mutants,
+including survivors that predate the change. Code inside `verus!` is held to
+its `ensures` clauses by the Verus job instead. Constants, data files and
+cargo-mutants' own operator limits are outside this check, and the job fails
+if a pull request adds `mutants::skip` or changes `.cargo/mutants.toml`.
 
 ## License
 
