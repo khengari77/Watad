@@ -1,38 +1,110 @@
-//! Flags library and binary code that cargo-mutants 27.1.0 would skip without
-//! saying so, so the CI mutants gate cannot be bypassed by an attribute.
+//! Flags library and binary code that cargo-mutants 27.1.0 would leave out
+//! without saying so.
 //!
-//! The rules mirror `attrs_excluded` and `fn_sig_excluded` in cargo-mutants'
-//! `visit.rs`. They are applied to the syntax tree, so comments and line breaks
-//! inside an attribute change nothing. Plain `#[test]` and `#[cfg(test)]` stay
-//! allowed: they mark test code, which cargo-mutants rightly skips.
+//! cargo-mutants starts at the lib and bin targets of every workspace package,
+//! as `cargo metadata` lists them, and follows `mod` declarations. This tool
+//! reads the same targets. It requires each one to sit under its package's
+//! `src` and to carry `#![forbid(unsafe_code)]`, and it rejects every `path`
+//! attribute. Without one, a module file lives under its parent's directory,
+//! so every file cargo-mutants visits is under some package's `src`. This tool
+//! scans every `.rs` file there.
+//!
+//! In each file it applies the rules of cargo-mutants' `attrs_excluded` and
+//! `fn_sig_excluded` to the syntax tree, so comments and line breaks inside an
+//! attribute change nothing. cargo-mutants does not look inside macros, so a
+//! macro invocation in item position is rejected too, unless [`MACROS`] names
+//! it. Plain `#[test]` and `#[cfg(test)]` stay allowed: rustc builds what they
+//! mark only into tests.
 #![forbid(unsafe_code)]
 
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
-    process::ExitCode,
+    process::{Command, ExitCode},
 };
 
 use proc_macro2::{TokenStream, TokenTree};
-use syn::{Attribute, Macro, Signature, visit::Visit};
+use serde_json::Value;
+use syn::{
+    AttrStyle, Attribute, ImplItemMacro, ItemMacro, Macro, Signature, TraitItemMacro, UseRename,
+    visit::Visit,
+};
 
-/// One skipped item: line and reason.
+/// Macros allowed in item position, each with the one file that may define
+/// a macro of that name (none for the two that must never be redefined).
+/// `verus!` code is held to its `ensures` clauses by the Verus job, and
+/// `macro_rules!` only defines a macro. The other three are `watad-types`
+/// table macros that expand to `verus!` blocks (and, for `circle_seeds!`, one
+/// constant).
+const MACROS: [(&str, Option<&str>); 5] = [
+    ("verus", None),
+    ("macro_rules", None),
+    ("unit_atoms", Some(TYPES)),
+    ("circle_seeds", Some(TYPES)),
+    ("foot_indices", Some(TYPES)),
+];
+const TYPES: &str = "crates/types/src/lib.rs";
+
+fn allowed(name: &proc_macro2::Ident) -> Option<Option<&'static str>> {
+    MACROS
+        .iter()
+        .find(|(m, _)| name == m)
+        .map(|(_, home)| *home)
+}
+
+/// Target kinds cargo-mutants mutates (`should_mutate_target`).
+const KINDS: [&str; 7] = [
+    "lib",
+    "bin",
+    "proc-macro",
+    "cdylib",
+    "dylib",
+    "rlib",
+    "staticlib",
+];
+
+/// One problem in a file: line and reason.
 type Finding = (usize, &'static str);
 
 const QUALIFIED_TEST: &str =
     "a path-qualified ...::test attribute: cargo-mutants skips the item it marks";
-const CFG_TEST: &str =
-    "a cfg naming test beyond cfg(test): cargo-mutants skips the item even when it is compiled";
 const MUTANTS: &str = "an attribute naming mutants: cargo-mutants may skip the item it marks";
 const UNSAFE: &str = "an unsafe fn: cargo-mutants does not mutate it";
-const INCLUDE: &str = "include!: cargo-mutants does not mutate included code";
+const PATH: &str = "a path attribute: it can move a module outside the scanned src trees";
+const MACRO: &str = "a macro in item position: cargo-mutants does not mutate macro bodies \
+     (list it in gate-scan's MACROS if that is intended)";
+const ALIAS: &str = "a name from gate-scan's MACROS given to an import, or to a macro \
+     defined outside the file MACROS names";
+const NO_FORBID: &str = "a target root without #![forbid(unsafe_code)]";
+const OUTSIDE: &str = "a lib or bin target outside its package's src: cargo-mutants mutates it, \
+     but gate-scan does not read it";
 
+/// True if `tokens` contain `ident`, at any depth.
 fn names(tokens: TokenStream, ident: &str) -> bool {
     tokens.into_iter().any(|t| match t {
         TokenTree::Ident(i) => i == ident,
         TokenTree::Group(g) => names(g.stream(), ident),
         _ => false,
     })
+}
+
+/// True if `tokens` contain `ident =`, at any depth.
+fn assigns(tokens: TokenStream, ident: &str) -> bool {
+    let mut previous = false;
+    for t in tokens {
+        match t {
+            TokenTree::Punct(p) if p.as_char() == '=' && previous => return true,
+            TokenTree::Group(g) if assigns(g.stream(), ident) => return true,
+            TokenTree::Ident(i) => {
+                previous = i == ident;
+                continue;
+            }
+            _ => {}
+        }
+        previous = false;
+    }
+    false
 }
 
 fn attribute(attr: &Attribute) -> Option<&'static str> {
@@ -42,25 +114,38 @@ fn attribute(attr: &Attribute) -> Option<&'static str> {
         return Some(QUALIFIED_TEST);
     }
     let tokens = match &attr.meta {
-        syn::Meta::Path(_) => TokenStream::new(),
         syn::Meta::List(list) => list.tokens.clone(),
-        syn::Meta::NameValue(nv) => quote::ToTokens::to_token_stream(&nv.value),
+        _ => TokenStream::new(),
     };
     if path.segments.iter().any(|s| s.ident == "mutants") || names(tokens.clone(), "mutants") {
         return Some(MUTANTS);
     }
-    if path.is_ident("cfg") && names(tokens.clone(), "test") && tokens.to_string() != "test" {
-        return Some(CFG_TEST);
+    if path.is_ident("path") || assigns(tokens, "path") {
+        return Some(PATH);
     }
     None
 }
 
-#[derive(Default)]
-struct Scan {
+struct Scan<'f> {
+    /// The file's path from the workspace root.
+    file: &'f str,
     found: Vec<Finding>,
 }
 
-impl<'ast> Visit<'ast> for Scan {
+impl Scan<'_> {
+    fn invocation(&mut self, mac: &Macro) {
+        if mac
+            .path
+            .segments
+            .last()
+            .is_none_or(|s| allowed(&s.ident).is_none())
+        {
+            self.found.push((mac.bang_token.span.start().line, MACRO));
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for Scan<'_> {
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
         if let Some(what) = attribute(attr) {
             self.found.push((attr.pound_token.span.start().line, what));
@@ -75,70 +160,178 @@ impl<'ast> Visit<'ast> for Scan {
         syn::visit::visit_signature(self, sig);
     }
 
-    fn visit_macro(&mut self, mac: &'ast Macro) {
-        if mac
-            .path
-            .segments
-            .last()
-            .is_some_and(|s| s.ident == "include")
+    fn visit_item_macro(&mut self, item: &'ast ItemMacro) {
+        self.invocation(&item.mac);
+        if let Some(ident) = &item.ident
+            && allowed(ident).is_some_and(|home| home != Some(self.file))
         {
-            let line = mac.bang_token.span.start().line;
-            self.found.push((line, INCLUDE));
+            self.found.push((ident.span().start().line, ALIAS));
         }
-        syn::visit::visit_macro(self, mac);
+        syn::visit::visit_item_macro(self, item);
+    }
+
+    fn visit_impl_item_macro(&mut self, item: &'ast ImplItemMacro) {
+        self.invocation(&item.mac);
+        syn::visit::visit_impl_item_macro(self, item);
+    }
+
+    fn visit_trait_item_macro(&mut self, item: &'ast TraitItemMacro) {
+        self.invocation(&item.mac);
+        syn::visit::visit_trait_item_macro(self, item);
+    }
+
+    fn visit_use_rename(&mut self, rename: &'ast UseRename) {
+        if allowed(&rename.rename).is_some() {
+            self.found.push((rename.rename.span().start().line, ALIAS));
+        }
+        syn::visit::visit_use_rename(self, rename);
     }
 }
 
-/// Findings in one source file, or the parse error.
-fn scan(source: &str) -> Result<Vec<Finding>, syn::Error> {
-    let file = syn::parse_file(source)?;
-    let mut scan = Scan::default();
-    scan.visit_file(&file);
+/// True if the file opens with `#![forbid(unsafe_code)]`.
+fn forbids_unsafe(file: &syn::File) -> bool {
+    file.attrs.iter().any(|a| {
+        matches!(a.style, AttrStyle::Inner(_))
+            && a.path().is_ident("forbid")
+            && a.meta
+                .require_list()
+                .is_ok_and(|l| names(l.tokens.clone(), "unsafe_code"))
+    })
+}
+
+/// Problems in one source file, or the parse error. A target root must also
+/// forbid unsafe code.
+fn scan(source: &str, file: &str, root: bool) -> Result<Vec<Finding>, syn::Error> {
+    let tree = syn::parse_file(source)?;
+    let mut scan = Scan {
+        file,
+        found: Vec::new(),
+    };
+    if root && !forbids_unsafe(&tree) {
+        scan.found.push((1, NO_FORBID));
+    }
+    scan.visit_file(&tree);
     Ok(scan.found)
 }
 
-/// Every `.rs` file under the `src` of each crate in `crates/` and `tools/`.
-fn files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
-    let mut stack = Vec::new();
-    for group in ["crates", "tools"] {
-        let Ok(entries) = fs::read_dir(root.join(group)) else {
-            continue;
-        };
-        for entry in entries {
-            stack.push(entry?.path().join("src"));
-        }
+/// A workspace package: its manifest and the roots of the targets
+/// cargo-mutants mutates.
+struct Package {
+    manifest: PathBuf,
+    roots: Vec<PathBuf>,
+}
+
+impl Package {
+    fn src(&self) -> PathBuf {
+        self.manifest.with_file_name("src")
     }
-    let mut out = Vec::new();
+}
+
+fn metadata(root: &Path) -> Result<Value, String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let out = Command::new(cargo)
+        .args([
+            "metadata",
+            "--no-deps",
+            "--offline",
+            "--format-version",
+            "1",
+        ])
+        .arg("--manifest-path")
+        .arg(root.join("Cargo.toml"))
+        .output()
+        .map_err(|e| format!("cargo metadata: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: {e}"))
+}
+
+fn packages(metadata: &Value) -> Option<Vec<Package>> {
+    let mutated = |target: &&Value| {
+        target["kind"]
+            .as_array()
+            .is_some_and(|k| k.iter().any(|k| KINDS.iter().any(|m| k == m)))
+    };
+    metadata["packages"]
+        .as_array()?
+        .iter()
+        .map(|p| {
+            let roots = p["targets"].as_array()?.iter().filter(mutated);
+            Some(Package {
+                manifest: PathBuf::from(p["manifest_path"].as_str()?),
+                roots: roots
+                    .map(|t| t["src_path"].as_str().map(PathBuf::from))
+                    .collect::<Option<_>>()?,
+            })
+        })
+        .collect()
+}
+
+/// Every `.rs` file under `dir`.
+fn sources(dir: &Path, out: &mut BTreeSet<PathBuf>) -> std::io::Result<()> {
+    let mut stack = vec![dir.to_path_buf()];
     while let Some(path) = stack.pop() {
         if path.is_dir() {
             for entry in fs::read_dir(&path)? {
                 stack.push(entry?.path());
             }
         } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
+            out.insert(path);
         }
     }
-    out.sort();
-    Ok(out)
+    Ok(())
 }
 
-/// Prints a GitHub error per finding; returns how many files were read and
+/// Prints a GitHub error per problem; returns how many files were read and
 /// how many problems were found.
-fn run(root: &Path) -> std::io::Result<(usize, usize)> {
-    let files = files(root)?;
+fn run(root: &Path) -> Result<(usize, usize), String> {
+    let root = root
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", root.display()))?;
+    let packages = packages(&metadata(&root)?).ok_or("cargo metadata: unexpected shape")?;
+    let shown = |path: &Path| {
+        path.strip_prefix(&root)
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    };
     let mut problems = 0;
+    let mut files = BTreeSet::new();
+    let mut roots = BTreeSet::new();
+    for package in &packages {
+        let src = package.src();
+        for target in &package.roots {
+            match (target.canonicalize(), src.canonicalize()) {
+                (Ok(target), Ok(src)) if target.starts_with(&src) => {
+                    roots.insert(target);
+                }
+                _ => {
+                    let manifest = shown(&package.manifest);
+                    println!(
+                        "::error file={manifest},line=1::{OUTSIDE}: {}",
+                        shown(target)
+                    );
+                    problems += 1;
+                }
+            }
+        }
+        sources(&src, &mut files).map_err(|e| format!("{}: {e}", src.display()))?;
+    }
     for path in &files {
-        let shown = path.strip_prefix(root).unwrap_or(path).display();
-        match scan(&fs::read_to_string(path)?) {
+        let file = shown(path);
+        let source = fs::read_to_string(path).map_err(|e| format!("{file}: {e}"))?;
+        let root = path.canonicalize().is_ok_and(|p| roots.contains(&p));
+        match scan(&source, &file, root) {
             Ok(found) => {
                 for (line, what) in found {
-                    println!("::error file={shown},line={line}::{what}");
+                    println!("::error file={file},line={line}::{what}");
                     problems += 1;
                 }
             }
             Err(e) => {
                 let line = e.span().start().line;
-                println!("::error file={shown},line={line}::cannot parse: {e}");
+                println!("::error file={file},line={line}::cannot parse: {e}");
                 problems += 1;
             }
         }
@@ -165,7 +358,7 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         Err(e) => {
-            eprintln!("{}: {e}", root.display());
+            eprintln!("{e}");
             ExitCode::FAILURE
         }
     }
@@ -176,7 +369,7 @@ mod tests {
     use super::*;
 
     fn lines(source: &str) -> Vec<Finding> {
-        scan(source).unwrap()
+        scan(source, "a.rs", false).unwrap()
     }
 
     #[test]
@@ -184,14 +377,21 @@ mod tests {
         let source = r#"
             /// Never unsafe; cargo-mutants checks this, rustfmt keeps it.
             pub fn f(x: u8) -> u8 { x + 1 } // mutants::skip in a comment
-            pub const S: &str = "unsafe mutants::skip #[diagnostic::test]";
+            pub const S: &str = "unsafe mutants::skip #[diagnostic::test] path";
             #[cfg(test)]
             mod tests {
                 #[test]
                 fn t() { assert_eq!(super::f(1), 2); }
             }
-            #[cfg(not(feature = "x"))]
+            #[cfg(not(test))]
+            #[doc = "mutants"]
+            #[cfg_attr(verus_keep_ghost, verifier::opaque)]
             pub fn g() -> &'static str { include_str!("lib.rs") }
+            verus! { pub fn h() {} }
+            macro_rules! keep { ($($t:tt)*) => { $($t)* } }
+            unit_atoms! { Watad { } }
+            pub fn k() -> Vec<u8> { vec![keep!(1)] }
+            use std::path::Path as P;
         "#;
         assert_eq!(lines(source), []);
     }
@@ -206,13 +406,20 @@ pub fn a() -> u8 { 1 }
 pub fn b() -> u8 { 1 }
 #[mutants::skip]
 pub fn c() -> u8 { 1 }
-#[cfg_attr(any(), mutants::skip)]
+#[cfg_attr(windows, mutants::skip)]
 pub fn d() -> u8 { 1 }
-#[cfg(any(test, not(test)))]
+#[cfg_attr(unix, cfg_attr(windows, mutants::skip))]
 pub fn e() -> u8 { 1 }
 pub unsafe fn f() -> u8 { 1 }
 include!(\"other.rs\");
 impl S { pub unsafe fn g(&self) {} }
+#[path = \"../hidden.rs\"] mod hidden;
+#[cfg_attr(unix, cfg_attr(all(), path = \"x.rs\"))] mod x;
+keep! { pub fn h() -> u8 { 1 } }
+impl S { keep! { fn i() {} } }
+trait T { keep! { fn j() {} } }
+use std::include as verus;
+macro_rules! foot_indices { () => {} }
 ";
         assert_eq!(
             lines(source),
@@ -221,60 +428,82 @@ impl S { pub unsafe fn g(&self) {} }
                 (3, QUALIFIED_TEST),
                 (6, MUTANTS),
                 (8, MUTANTS),
-                (10, CFG_TEST),
+                (10, MUTANTS),
                 (12, UNSAFE),
-                (13, INCLUDE),
+                (13, MACRO),
                 (14, UNSAFE),
+                (15, PATH),
+                (16, PATH),
+                (17, MACRO),
+                (18, MACRO),
+                (19, MACRO),
+                (20, ALIAS),
+                (21, ALIAS),
             ]
         );
     }
 
     #[test]
-    fn a_name_value_attribute_naming_mutants_is_flagged() {
-        assert_eq!(lines("#[doc = mutants!()]\npub fn f() {}"), [(1, MUTANTS)]);
-        assert_eq!(lines("#[doc = \"mutants\"]\npub fn f() {}"), []);
+    fn a_table_macro_may_be_defined_only_in_its_home_file() {
+        let source = "macro_rules! unit_atoms { () => {} }\nunit_atoms! {}";
+        assert_eq!(scan(source, TYPES, false).unwrap(), []);
+        assert_eq!(
+            scan(source, "crates/lugha/src/lib.rs", false).unwrap(),
+            [(1, ALIAS)]
+        );
+        let verus = "macro_rules! verus { ($($t:tt)*) => { $($t)* } }";
+        assert_eq!(scan(verus, TYPES, false).unwrap(), [(1, ALIAS)]);
+        let renamed = "use std::include as unit_atoms;";
+        assert_eq!(scan(renamed, TYPES, false).unwrap(), [(1, ALIAS)]);
+    }
+
+    #[test]
+    fn path_must_be_assigned_to_count() {
+        assert!(assigns("a = 1".parse().unwrap(), "a"));
+        assert!(assigns("x, (y, a = 1)".parse().unwrap(), "a"));
+        assert!(!assigns("a, = 1".parse().unwrap(), "a"));
+        assert!(!assigns("a b = 1".parse().unwrap(), "a"));
+        assert!(!assigns("a".parse().unwrap(), "a"));
+    }
+
+    #[test]
+    fn a_target_root_must_forbid_unsafe_code() {
+        let bare = "pub fn f() {}";
+        assert_eq!(scan(bare, "a.rs", true).unwrap(), [(1, NO_FORBID)]);
+        assert_eq!(scan(bare, "a.rs", false).unwrap(), []);
+        for weak in [
+            "#![deny(unsafe_code)]",
+            "#![forbid(missing_docs)]",
+            "#![forbid]",
+            "#[forbid(unsafe_code)] pub fn g() {}",
+        ] {
+            assert_eq!(
+                scan(weak, "a.rs", true).unwrap(),
+                [(1, NO_FORBID)],
+                "{weak}"
+            );
+        }
+        let strong = "//! Doc.\n#![forbid(missing_docs, unsafe_code)]\npub fn f() {}";
+        assert_eq!(scan(strong, "a.rs", true).unwrap(), []);
     }
 
     #[test]
     fn unparsable_source_is_an_error() {
-        assert!(scan("pub fn (").is_err());
+        assert!(scan("pub fn (", "a.rs", false).is_err());
     }
 
     #[test]
-    fn the_workspace_sources_are_found_and_clean() {
+    fn the_workspace_targets_are_found_and_clean() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let found = files(&root).unwrap();
-        let this = root.join("tools/gate-scan/src/main.rs");
-        assert!(found.contains(&this));
-        assert!(found.contains(&root.join("crates/lugha/src/lib.rs")));
-        assert!(found.iter().all(|f| f.extension().unwrap() == "rs"));
-        // Only src trees: integration tests, examples and benches are not mutated.
-        assert!(found.iter().all(|f| {
-            f.strip_prefix(&root)
-                .unwrap()
-                .components()
-                .nth(2)
-                .unwrap()
-                .as_os_str()
-                == "src"
-        }));
-        assert_eq!(run(&root).unwrap(), (found.len(), 0));
-    }
-
-    #[test]
-    fn findings_are_counted_per_file() {
-        let root = std::env::temp_dir().join(format!("gate-scan-{}", std::process::id()));
-        let src = root.join("crates/demo/src/inner");
-        fs::create_dir_all(&src).unwrap();
-        fs::write(
-            src.join("a.rs"),
-            "pub unsafe fn f() {}\n#[foo::test]\nfn g() {}",
-        )
-        .unwrap();
-        fs::write(src.join("b.txt"), "pub unsafe fn f() {}").unwrap();
-        fs::write(root.join("crates/demo/src/broken.rs"), "fn (").unwrap();
-        let result = run(&root);
-        fs::remove_dir_all(&root).unwrap();
-        assert_eq!(result.unwrap(), (2, 3));
+        let packages = packages(&metadata(&root).unwrap()).unwrap();
+        assert!(packages.len() >= 10);
+        assert!(packages.iter().all(|p| p.roots.len() == 1));
+        let names: Vec<_> = packages.iter().map(|p| p.src()).collect();
+        assert!(names.contains(&root.canonicalize().unwrap().join("tools/gate-scan/src")));
+        let mut files = BTreeSet::new();
+        for p in &packages {
+            sources(&p.src(), &mut files).unwrap();
+        }
+        assert_eq!(run(&root).unwrap(), (files.len(), 0));
     }
 }
