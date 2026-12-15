@@ -5,7 +5,10 @@ mod snapshot;
 use std::{
     io::{self, Read, Write},
     net::{TcpListener, TcpStream},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -13,7 +16,8 @@ use std::{
 /// A request must name this server by a loopback host, so a page served from
 /// another origin cannot reach it through DNS rebinding.
 fn loopback_host(request: &str) -> bool {
-    let Some(host) = request.lines().skip(1).find_map(|line| {
+    let mut headers = request.lines().skip(1).take_while(|line| !line.is_empty());
+    let Some(host) = headers.find_map(|line| {
         let (name, value) = line.split_once(':')?;
         name.trim()
             .eq_ignore_ascii_case("host")
@@ -58,6 +62,15 @@ const HEADER_DEADLINE: Duration = Duration::from_secs(5);
 /// Largest request header served, in bytes.
 const HEADER_LIMIT: usize = 8192;
 
+/// Whether a read failed by reaching its timeout: `WouldBlock` on Unix,
+/// `TimedOut` on Windows.
+fn timed_out(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+
 fn serve(mut stream: TcpStream, catalog: &str, header_deadline: Duration) -> io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut header = Vec::new();
@@ -68,9 +81,13 @@ fn serve(mut stream: TcpStream, catalog: &str, header_deadline: Duration) -> io:
         if left.is_zero() {
             return Ok(());
         }
-        // No single read may outlast the deadline.
+        // No single read may outlast the deadline, and one that reaches it
+        // ends the connection as quietly as the check above.
         stream.set_read_timeout(Some(left))?;
-        let n = stream.read(&mut buffer)?;
+        let n = match stream.read(&mut buffer) {
+            Ok(n) => n,
+            Err(e) => return if timed_out(&e) { Ok(()) } else { Err(e) },
+        };
         if n == 0 || header.len() + n > HEADER_LIMIT {
             return Ok(());
         }
@@ -124,21 +141,57 @@ fn mode(args: &[String]) -> Result<Mode, String> {
     }
 }
 
+/// Connections served at once. Each holds a thread for at most the header
+/// deadline plus the write timeout; past the limit a connection is closed
+/// unanswered.
+const CONNECTION_LIMIT: usize = 64;
+
+/// One of the `CONNECTION_LIMIT` places, given back when dropped.
+struct Place(Arc<AtomicUsize>);
+
+impl Place {
+    fn take(live: &Arc<AtomicUsize>, limit: usize) -> Option<Place> {
+        live.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            (n < limit).then_some(n + 1)
+        })
+        .ok()
+        .map(|_| Place(Arc::clone(live)))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// Local development tool: the catalog is built once, before accepting
 /// traffic. One thread per connection keeps an idle socket from stalling the
-/// others; reads are bounded in size and time.
-fn run(listener: TcpListener, catalog: Arc<str>) {
+/// others; reads are bounded in size and time, and connections in number.
+fn run(listener: TcpListener, catalog: Arc<str>, limit: usize) {
+    let live = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let catalog = Arc::clone(&catalog);
-                thread::spawn(move || {
-                    if let Err(error) = serve(stream, &catalog, HEADER_DEADLINE) {
-                        eprintln!("request: {error}");
-                    }
-                });
+        let stream = match stream {
+            Ok(stream) => stream,
+            Err(error) => {
+                // Out of descriptors, say: back off rather than spin.
+                eprintln!("connection: {error}");
+                thread::sleep(Duration::from_millis(10));
+                continue;
             }
-            Err(error) => eprintln!("connection: {error}"),
+        };
+        let Some(place) = Place::take(&live, limit) else {
+            continue;
+        };
+        let catalog = Arc::clone(&catalog);
+        let spawned = thread::Builder::new().spawn(move || {
+            let _place = place;
+            if let Err(error) = serve(stream, &catalog, HEADER_DEADLINE) {
+                eprintln!("request: {error}");
+            }
+        });
+        if let Err(error) = spawned {
+            eprintln!("connection: {error}");
         }
     }
 }
@@ -158,7 +211,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Watad explorer: http://{} (Ctrl-C to stop)",
         listener.local_addr()?
     );
-    run(listener, catalog);
+    run(listener, catalog, CONNECTION_LIMIT);
     Ok(())
 }
 
@@ -295,23 +348,91 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 200 OK"));
         let (reply, served) = exchange(request, Duration::from_millis(200), slow);
         assert_eq!(reply, "");
-        // The last read may time out at the deadline instead of seeing it.
-        if let Err(error) = served {
-            assert!(
-                matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ),
-                "{error}"
-            );
+        served.unwrap();
+    }
+
+    #[test]
+    fn only_a_timeout_is_quiet() {
+        assert!(timed_out(&io::ErrorKind::WouldBlock.into()));
+        assert!(timed_out(&io::ErrorKind::TimedOut.into()));
+        assert!(!timed_out(&io::ErrorKind::ConnectionReset.into()));
+    }
+
+    #[test]
+    fn a_late_byte_does_not_extend_the_deadline() {
+        let deadline = Duration::from_millis(500);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let start = Instant::now();
+            (serve(stream, "CATALOG", deadline), start.elapsed())
+        });
+        let mut client = TcpStream::connect(address).unwrap();
+        client.write_all(b"G").unwrap();
+        thread::sleep(deadline - Duration::from_millis(100));
+        // Then silence: a read timeout reset to the whole deadline here would
+        // keep the server waiting until nearly twice the deadline.
+        client.write_all(b"E").unwrap();
+        let (served, elapsed) = server.join().unwrap();
+        served.unwrap();
+        assert!(
+            elapsed < deadline + Duration::from_millis(250),
+            "{elapsed:?}"
+        );
+    }
+
+    /// Sends a GET for /health on a new connection and returns the reply,
+    /// empty if the server closed the connection without one.
+    fn health(address: std::net::SocketAddr) -> String {
+        let mut client = TcpStream::connect(address).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let _ = client.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        let mut reply = Vec::new();
+        let _ = client.read_to_end(&mut reply);
+        String::from_utf8(reply).unwrap()
+    }
+
+    #[test]
+    fn connections_past_the_limit_are_closed_until_a_place_frees() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        thread::spawn(move || run(listener, "CATALOG".into(), 1));
+        let idle = TcpStream::connect(address).unwrap();
+        // The idle connection holds the only place once it is accepted.
+        let start = Instant::now();
+        while health(address).ends_with("ok\n") {
+            assert!(start.elapsed() < Duration::from_secs(5), "never refused");
         }
+        drop(idle);
+        let start = Instant::now();
+        while !health(address).ends_with("ok\n") {
+            assert!(start.elapsed() < Duration::from_secs(5), "never freed");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn places_are_counted_and_given_back() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let first = Place::take(&live, 2).unwrap();
+        let second = Place::take(&live, 2).unwrap();
+        assert!(Place::take(&live, 2).is_none());
+        assert_eq!(live.load(Ordering::Acquire), 2);
+        drop(first);
+        assert_eq!(live.load(Ordering::Acquire), 1);
+        let third = Place::take(&live, 2).unwrap();
+        drop((second, third));
+        assert_eq!(live.load(Ordering::Acquire), 0);
     }
 
     #[test]
     fn an_idle_connection_does_not_stall_another() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        thread::spawn(move || run(listener, "CATALOG".into()));
+        thread::spawn(move || run(listener, "CATALOG".into(), CONNECTION_LIMIT));
         let _idle = TcpStream::connect(address).unwrap();
         let start = Instant::now();
         let mut client = TcpStream::connect(address).unwrap();
@@ -358,5 +479,9 @@ mod tests {
             )));
         }
         assert!(!loopback_host("GET / HTTP/1.1\r\n\r\n"));
+        // A Host line after the blank line is body, not header.
+        assert!(!loopback_host(
+            "GET / HTTP/1.1\r\nX: y\r\n\r\nHost: localhost\r\n"
+        ));
     }
 }
