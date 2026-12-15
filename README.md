@@ -115,14 +115,15 @@ mutant on a changed line must be caught by a workspace test, and so must the
 whole-body replacements of every function whose body changed. Other lines of a
 touched function are not re-checked, so an older survivor there stays until
 someone edits its line. cargo-mutants mutates only library and binary code:
-tests, examples and benches, constants, data files and anything beyond its own
-operators are outside this check. Code inside `verus!` is held by the Verus job
-to its `ensures` clauses, where it has them
+tests, examples and benches, `unsafe` code, other macro bodies, constants, data
+files and anything beyond its own operators are outside this check. Code inside
+`verus!` is held by the Verus job to its `ensures` clauses, where it has them
 ([#27](https://github.com/khengari77/Watad/issues/27) tracks enforcing that).
-The job also fails when a pull request changes `.cargo/mutants.toml` or adds
-`mutants::skip`, `rustfmt::skip` or a path-qualified `...::test` attribute;
-these checks match text, so they catch mistakes rather than prevent a
-deliberate bypass.
+The job reads no cargo-mutants config file, and it fails if the tree has a
+`.cargo` path or a `.gitattributes` file, or if Rust code names `mutants`,
+`rustfmt` or `unsafe`, or has a path-qualified `...::test` attribute. These are
+text checks: they catch mistakes rather than prevent a deliberate bypass, and
+nothing stops a pull request from editing the workflow itself.
 
 ## License
 
