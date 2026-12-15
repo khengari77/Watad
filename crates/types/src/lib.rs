@@ -599,6 +599,21 @@ foot_indices! {
 }
 
 impl FootId {
+    /// Every foot, in id order: `FootId::ALL[i].id() == i`.
+    pub const ALL: [FootId; 11] = [
+        FootId::FaUlun,
+        FootId::FaIlun,
+        FootId::Mafailun,
+        FootId::MustafIlun,
+        FootId::Failatun,
+        FootId::Mafalatun,
+        FootId::MutaFailun,
+        FootId::MafUlatu,
+        FootId::FailatunMafruq,
+        FootId::MustafIlunMafruq,
+        FootId::Failatuka,
+    ];
+
     /// The foot with this small id (0..11) — [`FootId::id`] inverted.
     ///
     /// # Panics
