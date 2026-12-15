@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Runs the examples and the README quick-start commands, so the documented
-# entry points keep working. Each command must exit 0.
+# Runs the examples and copies of the README quick-start commands, so the
+# documented entry points keep working. Each command must exit 0; on failure its
+# output is printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 run() {
   echo "+ $*"
-  "$@" > /dev/null
+  local out
+  if ! out=$("$@" 2>&1); then
+    printf '%s\n' "$out"
+    echo "smoke: command failed: $*" >&2
+    exit 1
+  fi
 }
 
 run cargo run -q --locked -p watad-matcher --example scan

@@ -24,7 +24,9 @@ fn main() -> Result<(), watad_lugha::meter::Error> {
         })
         .collect();
 
-    for matched in watad_qasida::recognize(&profiles, &verses)? {
+    let matches = watad_qasida::recognize(&profiles, &verses)?;
+    assert!(!matches.is_empty(), "the example poem must be recognized");
+    for matched in matches {
         let profile = &profiles[matched.profile];
         assert!(watad_qasida::check(profile, &verses, &matched.certificates));
         println!(

@@ -13,7 +13,9 @@ fn main() -> Result<(), watad_lugha::meter::Error> {
         initial: false,
     };
 
-    for matched in watad_matcher::recognize(&profiles, scope, &sadr, &ajuz)? {
+    let matches = watad_matcher::recognize(&profiles, scope, &sadr, &ajuz)?;
+    assert!(!matches.is_empty(), "the example verse must be recognized");
+    for matched in matches {
         let profile = &profiles[matched.profile];
         let reading = watad_matcher::explain(profile, scope, &sadr, &ajuz, &matched.certificate)
             .expect("recognized certificate replays");
