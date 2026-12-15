@@ -51,8 +51,9 @@ documented in `spec/profiles/classical-v1.md`.
 
 ## Snapshot
 
-`GET /api/catalog` returns the complete snapshot (`schema` 2; every index in it
-is zero-based). `GET /health` returns `ok`. To export without starting the
+`GET /api/catalog` returns the complete snapshot (`schema` 3; every index in it
+is zero-based). Each used meter carries its profile's `binding` policy, and the
+page states the poem-level rule from it. `GET /health` returns `ok`. To export without starting the
 server:
 
 ```sh
