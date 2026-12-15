@@ -13,12 +13,13 @@ use watad_checker::{
     morphology::Action,
     obligations::{Requirements, check_requirements},
     structured::FootSlot,
+    verse::BindingPolicy,
 };
 use watad_daira::{CircleId, MeterName};
 use watad_lugha::{catalog, meter::MeterProfile, program::Change};
 
 /// Bumped whenever a consumer would have to change.
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -80,6 +81,8 @@ pub struct Meter {
 pub struct Usage {
     pub profile: [u16; 2],
     pub source: &'static str,
+    /// Whether a poem must keep one darb class throughout.
+    pub binding: Binding,
     /// Number of source rows in the catalog definition.
     pub count: usize,
     /// Distinct half templates; rows refer to them by index.
@@ -118,6 +121,22 @@ pub struct Choice {
 pub struct Operation {
     pub name: &'static str,
     pub kind: Kind,
+}
+
+#[derive(Serialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Binding {
+    FixedDarbClass,
+    Unconstrained,
+}
+
+impl From<BindingPolicy> for Binding {
+    fn from(policy: BindingPolicy) -> Self {
+        match policy {
+            BindingPolicy::FixedDarbClass => Binding::FixedDarbClass,
+            BindingPolicy::Unconstrained => Binding::Unconstrained,
+        }
+    }
 }
 
 #[derive(Serialize, PartialEq, Eq, Hash, Clone, Copy, Debug)]
@@ -361,6 +380,7 @@ fn usage(profile: &MeterProfile) -> Result<Usage, Error> {
     Ok(Usage {
         profile: [d.id.family, d.id.revision],
         source: d.source,
+        binding: d.binding.into(),
         count: d.forms.len(),
         halves,
         groups,
@@ -457,6 +477,7 @@ mod tests {
             contexts.extend(usage.groups.iter().map(|g| g.context));
             assert!(item.used);
             let d = profile.definition();
+            assert_eq!(usage.binding, d.binding.into());
             assert_eq!(usage.count, d.forms.len());
             assert_eq!(usage.requirements, d.requirements);
             assert_eq!(usage.source, d.source);
@@ -648,6 +669,24 @@ mod tests {
             }
         }
         assert!(saw_cut, "some rule must remove a drawn edge");
+    }
+
+    #[test]
+    fn binding_policies_keep_their_names() {
+        assert_eq!(
+            Binding::from(BindingPolicy::FixedDarbClass),
+            Binding::FixedDarbClass
+        );
+        assert_eq!(
+            Binding::from(BindingPolicy::Unconstrained),
+            Binding::Unconstrained
+        );
+        let names = [Binding::FixedDarbClass, Binding::Unconstrained]
+            .map(|b| serde_json::to_string(&b).unwrap());
+        assert_eq!(names, [r#""fixed_darb_class""#, r#""unconstrained""#]);
+        // The page names both values it branches on.
+        let page = include_str!("../web/app.js");
+        assert!(page.contains("m.binding==='fixed_darb_class'"));
     }
 
     #[test]
