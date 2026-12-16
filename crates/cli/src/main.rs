@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+use std::fmt;
+use std::io::{self, Write};
 use std::process::ExitCode;
 use watad_lugha::{
     catalog,
@@ -17,6 +19,47 @@ is ordinary, 1 tasri (first verse only), 2 supplied ridf evidence for Basit, 3 b
 --circle selects unchanged generated forms, including unused rotations.\n\
 The usage catalog is a documented source subset, not a complete classical oracle.\n\
 Standard Arabic spelling conversion is Layer 2 and is not performed here.";
+
+/// State of stdout for one run.
+enum Sink {
+    Open,
+    ReaderGone,
+    Failed(io::Error),
+}
+
+struct Out {
+    sink: Sink,
+}
+
+impl Out {
+    fn new() -> Self {
+        Self { sink: Sink::Open }
+    }
+
+    /// Write one line. A closed reader (`watad meters | head -3`) ends output only:
+    /// the run still finishes its computation so certificate replays keep their verdict.
+    fn out(&mut self, line: fmt::Arguments<'_>) {
+        if !matches!(self.sink, Sink::Open) {
+            return;
+        }
+        match write_line(&mut io::stdout().lock(), line) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => self.sink = Sink::ReaderGone,
+            Err(e) => self.sink = Sink::Failed(e),
+        }
+    }
+
+    fn finish(self) -> io::Result<()> {
+        match self.sink {
+            Sink::Failed(e) => Err(e),
+            Sink::Open | Sink::ReaderGone => Ok(()),
+        }
+    }
+}
+
+fn write_line(w: &mut impl Write, line: fmt::Arguments<'_>) -> io::Result<()> {
+    writeln!(w, "{line}")
+}
 
 fn load(circle: bool, selected: Option<&str>) -> Result<Vec<MeterProfile>, String> {
     let meters: Vec<_> = catalog::meters()
@@ -46,22 +89,22 @@ fn parse(s: &str) -> Result<Vec<watad_types::Beat>, String> {
         .map_err(|e| format!("invalid beat {:?} at byte {}", e.character, e.byte))
 }
 
-fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate) {
+fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate, out: &mut Out) {
     let id = p.definition().id;
-    println!(
+    out.out(format_args!(
         "{} · profile {}:{} · branch {} · class {}",
         p.definition().meter.name_ar(),
         id.family,
         id.revision,
         c.form,
         p.kernel().forms[c.form].class.0
-    );
+    ));
 }
 
-fn run() -> Result<bool, String> {
+fn run(out: &mut Out) -> Result<bool, String> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] || args == ["help"] {
-        println!("{HELP}");
+        out.out(format_args!("{HELP}"));
         return Ok(true);
     }
     let command = args.remove(0);
@@ -99,13 +142,13 @@ fn run() -> Result<bool, String> {
                     .map_err(|e| e.to_string())?
                     .map(|p| p.definition().forms.len())
                     .unwrap_or(0);
-                println!(
+                out.out(format_args!(
                     "{}\t{}\t{}\t{} usage branches",
                     m.id(),
                     m.name_ar(),
                     m.status().name_ar(),
                     count
-                );
+                ));
             }
             Ok(true)
         }
@@ -142,7 +185,7 @@ fn run() -> Result<bool, String> {
                 .flat_map(|s| s.words[0].iter())
                 .map(|b| if *b == 1 { '/' } else { '0' })
                 .collect();
-            println!("{s} | {a}");
+            out.out(format_args!("{s} | {a}"));
             Ok(true)
         }
         "scan" if positional.len() == 2 => {
@@ -153,7 +196,7 @@ fn run() -> Result<bool, String> {
                 watad_matcher::recognize(&profiles, scope, &s, &a).map_err(|e| e.to_string())?;
             for m in &found {
                 let p = &profiles[m.profile];
-                show(p, &m.certificate);
+                show(p, &m.certificate, out);
                 let reading = watad_matcher::explain(p, scope, &s, &a, &m.certificate)
                     .ok_or("certificate replay failed")?;
                 for (end, feet) in [("صدر", reading.sadr), ("عجز", reading.ajuz)] {
@@ -167,12 +210,12 @@ fn run() -> Result<bool, String> {
                                 .collect::<Vec<_>>()
                                 .join(" + ")
                         };
-                        println!(
+                        out.out(format_args!(
                             "  {end}: {} · {changes} · {}..{}",
                             foot.base.name_ar(),
                             foot.span.start,
                             foot.span.end
-                        );
+                        ));
                     }
                 }
             }
@@ -215,7 +258,7 @@ fn run() -> Result<bool, String> {
                     return Err("poem certificate replay failed".into());
                 }
                 for c in &m.certificates {
-                    show(p, c);
+                    show(p, c, out);
                 }
             }
             Ok(!found.is_empty())
@@ -224,16 +267,56 @@ fn run() -> Result<bool, String> {
     }
 }
 
+fn finish(out: Out, code: ExitCode) -> ExitCode {
+    match out.finish() {
+        Ok(()) => code,
+        Err(e) => {
+            eprintln!("watad: cannot write output: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn main() -> ExitCode {
-    match run() {
-        Ok(true) => ExitCode::SUCCESS,
+    let mut out = Out::new();
+    match run(&mut out) {
+        Ok(true) => finish(out, ExitCode::SUCCESS),
         Ok(false) => {
-            println!("No match in the selected profiles.");
-            ExitCode::from(1)
+            out.out(format_args!("No match in the selected profiles."));
+            finish(out, ExitCode::from(1))
         }
         Err(e) => {
             eprintln!("{e}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct ClosedPipe;
+
+    impl Write for ClosedPipe {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn write_line_returns_broken_pipe_error() {
+        let err = write_line(&mut ClosedPipe, format_args!("watad meters")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn an_open_pipe_gets_the_line() {
+        let mut buf: Vec<u8> = Vec::new();
+        write_line(&mut buf, format_args!("1\tالبسيط")).unwrap();
+        assert_eq!(buf, "1\tالبسيط\n".as_bytes());
     }
 }

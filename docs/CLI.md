@@ -69,7 +69,11 @@ these facts. Beat input does not establish rhyme letters or تصريع.
 | --- | --- |
 | `0` | Successful match/check or informational command |
 | `1` | No match in the selected profiles |
-| `2` | Argument, beat-syntax, file or profile error |
+| `2` | Argument, beat-syntax, file, profile or output write error |
+
+A closed stdout reader (`watad meters | head -3`) ends output only: the run
+still finishes its computation and keeps the verdict code above. Any other write
+error prints `watad: cannot write output: ...` on stderr and exits `2`.
 
 Ordinary Arabic spelling is not accepted as beat syntax. No-match is relative
 to the selected source convention.
