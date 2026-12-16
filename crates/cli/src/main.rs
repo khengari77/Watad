@@ -2,7 +2,6 @@
 use std::fmt;
 use std::io::{self, Write};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 use watad_lugha::{
     catalog,
     meter::{MeterProfile, Scope},
@@ -21,30 +20,45 @@ is ordinary, 1 tasri (first verse only), 2 supplied ridf evidence for Basit, 3 b
 The usage catalog is a documented source subset, not a complete classical oracle.\n\
 Standard Arabic spelling conversion is Layer 2 and is not performed here.";
 
-/// Set once the reader of stdout has gone away.
-static STDOUT_CLOSED: AtomicBool = AtomicBool::new(false);
+/// State of stdout for one run.
+enum Sink {
+    Open,
+    ReaderGone,
+    Failed(io::Error),
+}
 
-/// Write one line. A closed pipe (`watad meters | head -3`) is a normal end of
-/// the run: it returns false instead of panicking on the failed print.
-fn write_line(w: &mut impl Write, line: fmt::Arguments<'_>) -> bool {
-    match writeln!(w, "{line}") {
-        Ok(()) => true,
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => false,
-        Err(_) => false,
+struct Out {
+    sink: Sink,
+}
+
+impl Out {
+    fn new() -> Self {
+        Self { sink: Sink::Open }
+    }
+
+    /// Write one line. A closed reader (`watad meters | head -3`) ends output only:
+    /// the run still finishes its computation so certificate replays keep their verdict.
+    fn out(&mut self, line: fmt::Arguments<'_>) {
+        if !matches!(self.sink, Sink::Open) {
+            return;
+        }
+        match write_line(&mut io::stdout().lock(), line) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => self.sink = Sink::ReaderGone,
+            Err(e) => self.sink = Sink::Failed(e),
+        }
+    }
+
+    fn finish(self) -> io::Result<()> {
+        match self.sink {
+            Sink::Failed(e) => Err(e),
+            Sink::Open | Sink::ReaderGone => Ok(()),
+        }
     }
 }
 
-/// Write one line to stdout, and remember a closed pipe so later lines are skipped.
-fn out(line: fmt::Arguments<'_>) -> bool {
-    if STDOUT_CLOSED.load(Ordering::Relaxed) {
-        return false;
-    }
-    if write_line(&mut io::stdout().lock(), line) {
-        true
-    } else {
-        STDOUT_CLOSED.store(true, Ordering::Relaxed);
-        false
-    }
+fn write_line(w: &mut impl Write, line: fmt::Arguments<'_>) -> io::Result<()> {
+    writeln!(w, "{line}")
 }
 
 fn load(circle: bool, selected: Option<&str>) -> Result<Vec<MeterProfile>, String> {
@@ -75,9 +89,9 @@ fn parse(s: &str) -> Result<Vec<watad_types::Beat>, String> {
         .map_err(|e| format!("invalid beat {:?} at byte {}", e.character, e.byte))
 }
 
-fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate) {
+fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate, out: &mut Out) {
     let id = p.definition().id;
-    out(format_args!(
+    out.out(format_args!(
         "{} · profile {}:{} · branch {} · class {}",
         p.definition().meter.name_ar(),
         id.family,
@@ -87,10 +101,10 @@ fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate) {
     ));
 }
 
-fn run() -> Result<bool, String> {
+fn run(out: &mut Out) -> Result<bool, String> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] || args == ["help"] {
-        out(format_args!("{HELP}"));
+        out.out(format_args!("{HELP}"));
         return Ok(true);
     }
     let command = args.remove(0);
@@ -128,7 +142,7 @@ fn run() -> Result<bool, String> {
                     .map_err(|e| e.to_string())?
                     .map(|p| p.definition().forms.len())
                     .unwrap_or(0);
-                out(format_args!(
+                out.out(format_args!(
                     "{}\t{}\t{}\t{} usage branches",
                     m.id(),
                     m.name_ar(),
@@ -171,7 +185,7 @@ fn run() -> Result<bool, String> {
                 .flat_map(|s| s.words[0].iter())
                 .map(|b| if *b == 1 { '/' } else { '0' })
                 .collect();
-            out(format_args!("{s} | {a}"));
+            out.out(format_args!("{s} | {a}"));
             Ok(true)
         }
         "scan" if positional.len() == 2 => {
@@ -182,7 +196,7 @@ fn run() -> Result<bool, String> {
                 watad_matcher::recognize(&profiles, scope, &s, &a).map_err(|e| e.to_string())?;
             for m in &found {
                 let p = &profiles[m.profile];
-                show(p, &m.certificate);
+                show(p, &m.certificate, out);
                 let reading = watad_matcher::explain(p, scope, &s, &a, &m.certificate)
                     .ok_or("certificate replay failed")?;
                 for (end, feet) in [("صدر", reading.sadr), ("عجز", reading.ajuz)] {
@@ -196,7 +210,7 @@ fn run() -> Result<bool, String> {
                                 .collect::<Vec<_>>()
                                 .join(" + ")
                         };
-                        out(format_args!(
+                        out.out(format_args!(
                             "  {end}: {} · {changes} · {}..{}",
                             foot.base.name_ar(),
                             foot.span.start,
@@ -244,7 +258,7 @@ fn run() -> Result<bool, String> {
                     return Err("poem certificate replay failed".into());
                 }
                 for c in &m.certificates {
-                    show(p, c);
+                    show(p, c, out);
                 }
             }
             Ok(!found.is_empty())
@@ -253,12 +267,23 @@ fn run() -> Result<bool, String> {
     }
 }
 
+fn finish(out: Out, code: ExitCode) -> ExitCode {
+    match out.finish() {
+        Ok(()) => code,
+        Err(e) => {
+            eprintln!("watad: cannot write output: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn main() -> ExitCode {
-    match run() {
-        Ok(true) => ExitCode::SUCCESS,
+    let mut out = Out::new();
+    match run(&mut out) {
+        Ok(true) => finish(out, ExitCode::SUCCESS),
         Ok(false) => {
-            out(format_args!("No match in the selected profiles."));
-            ExitCode::from(1)
+            out.out(format_args!("No match in the selected profiles."));
+            finish(out, ExitCode::from(1))
         }
         Err(e) => {
             eprintln!("{e}");
@@ -283,14 +308,15 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_pipe_ends_the_run_without_a_panic() {
-        assert!(!write_line(&mut ClosedPipe, format_args!("watad meters")));
+    fn write_line_returns_broken_pipe_error() {
+        let err = write_line(&mut ClosedPipe, format_args!("watad meters")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
     }
 
     #[test]
     fn an_open_pipe_gets_the_line() {
         let mut buf: Vec<u8> = Vec::new();
-        assert!(write_line(&mut buf, format_args!("1\tالبسيط")));
+        write_line(&mut buf, format_args!("1\tالبسيط")).unwrap();
         assert_eq!(buf, "1\tالبسيط\n".as_bytes());
     }
 }

@@ -1,10 +1,51 @@
-use std::process::{Command, Output};
+#[cfg(target_os = "linux")]
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Output, Stdio};
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_watad"))
         .args(args)
         .output()
         .unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn write_failure_exits_two_and_reports_to_stderr() {
+    let full = File::create("/dev/full").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_watad"))
+        .arg("meters")
+        .stdout(Stdio::from(full))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("watad: cannot write output:"), "{stderr}");
+}
+
+#[test]
+fn closed_stdout_pipe_keeps_the_verdict_and_quiet_stderr() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_watad"))
+        .arg("meters")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdout = child.stdout.take().unwrap();
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(!line.is_empty());
+    }
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
