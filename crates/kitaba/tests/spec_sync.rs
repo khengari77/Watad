@@ -160,8 +160,8 @@ fn every_refused_word_is_refused_whole_alone_and_behind_a_clitic() {
         assert_ne!(convert(text, &[]), whole(text), "{text}");
     }
     // The word is refused where it stands, not the hemistich.
-    let second = "قَالَ هَذَا";
-    let start = second.find('ه').unwrap();
+    let second = "قَالَ اللَهُ";
+    let start = second.find(' ').unwrap() + 1;
     let error = convert(second, &[]).unwrap_err();
     assert_eq!(
         (error.fault, error.start, error.end),

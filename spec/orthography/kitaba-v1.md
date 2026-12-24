@@ -1,7 +1,16 @@
-# الكتابة العروضية, revision 1
+# الكتابة العروضية, rule table 1
 
 This table says which letters of a fully vocalized hemistich are read, and
-whether each is متحرك (`/`) or ساكن (`0`). `watad-kitaba` applies it.
+whether each is متحرك (`/`) or ساكن (`0`). `watad-kitaba` applies it, with
+the lexical table [lexicon-v1](lexicon-v1.md) for words whose spelling does
+not show how they are read.
+
+The converter's revision is 2 (`watad_kitaba::REVISION`): these rules with
+lexicon-v1. Revision 1 was these rules alone, and refused every word under
+Refused words. A reading records its revision, and `check` replays only a
+reading of revision 2. No rule of this file changed between the two; the
+error rows E12, E13, E40–E45, E58 and E59, whose words lexicon-v1 now reads,
+were given misspelled forms that are still refused.
 `crates/kitaba/tests/spec_sync.rs` runs the tables below against the code:
 the id, name and beat of every rule, the id and name of every choice, every
 vector, every error row and every refused word. The prose around the tables
@@ -22,11 +31,11 @@ read the vowel to decide what an unmarked letter is:
 
 Input is one hemistich, vocalized as it is recited. Not covered:
 
-- **Words whose spelling does not show how they are read.** هذا، ذلك، لكن and
-  الله are read with an ا that is not written [A2]; عمرو [A5] and أولئك [Q1]
-  are written with a و that is not read. The words listed under Refused
-  words are errors, so that none of them is read wrongly in silence. The
-  lexical table of the next revision will read them.
+- **Words whose spelling does not show how they are read**, beyond
+  lexicon-v1. هذا، ذلك، لكن and الله are read with an ا that is not written
+  [A2]; عمرو [A5] and أولئك [Q1] are written with a و that is not read.
+  lexicon-v1 reads the forms it lists. Any other word listed under Refused
+  words is an error, so that none of them is read wrongly in silence.
 - **The poet's licences:** dropping صلة هاء الضمير [F2], lengthening ميم
   الجمع, صرف الممنوع and the rest.
 - **A verse whose halves share a word** (المدوَّر), and a verse recited
@@ -231,8 +240,8 @@ Position is the index of the character where the error's span starts.
 | E09 | قَلّ | Unmarked | 2 |
 | E10 | قَلّْ | Marks | 2 |
 | E11 | قَلْٰ | Marks | 2 |
-| E12 | عَمْرٌو | Unsupported | 0 |
-| E13 | مِائَةٌ | Unsupported | 0 |
+| E12 | عَمُرٌو | Unsupported | 0 |
+| E13 | مَائَةٌ | Unsupported | 0 |
 | E14 | رأَى | Unmarked | 0 |
 | E15 | اً | Marks | 0 |
 | E16 | كِتَابِاً | Marks | 7 |
@@ -259,12 +268,12 @@ Position is the index of the character where the error's span starts.
 | E37 | يَابْنَ عَمِّ | Unsupported | 3 |
 | E38 | وَالاسْمُ | Unsupported | 5 |
 | E39 | قَالْ قَ | Unsupported | 3 |
-| E40 | أُولَئِكَ | Unsupported | 0 |
-| E41 | وَأُولُو | Unsupported | 0 |
-| E42 | عَمْرُو | Unsupported | 0 |
-| E43 | لَكِنَّ | Unsupported | 0 |
-| E44 | اللَّهُ | Unsupported | 0 |
-| E45 | بِاللَّهِ | Unsupported | 0 |
+| E40 | أَولَئِكَ | Unsupported | 0 |
+| E41 | وَأَولُو | Unsupported | 0 |
+| E42 | عَمْرُوْ | Unsupported | 0 |
+| E43 | لَكُنَّ | Unsupported | 0 |
+| E44 | اللَهُ | Unsupported | 0 |
+| E45 | بِاللَهِ | Unsupported | 0 |
 | E46 | بًاب | Unsupported | 3 |
 | E47 | رَمَىّ | Marks | 4 |
 | E48 | قِال | Unsupported | 2 |
@@ -277,8 +286,8 @@ Position is the index of the character where the error's span starts.
 | E55 | غَفُورٌ رَّحِيمٌ | Unsupported | 8 |
 | E56 | قَالُوا رَّبَّنَا | Unsupported | 8 |
 | E57 | فَاتْ قَالَ | Unsupported | 3 |
-| E58 | لِلرَّحْمَنِ | Unsupported | 0 |
-| E59 | ٱللَّهُ | Unsupported | 0 |
+| E58 | لِلرَّحْمِنِ | Unsupported | 0 |
+| E59 | ٱللَهُ | Unsupported | 0 |
 
 `Unknown`: a character outside the input alphabet. `Marks`: a mark with no
 letter, a repeated mark, or marks the rules do not read together. `Unmarked`:
@@ -287,9 +296,11 @@ cover, a refused word, or two ساكن letters where the language has none.
 
 ## Refused words
 
-A word is matched by its letters alone, without marks, by itself or behind
-one or more of أ و ف ب ك ل. Behind ل, a word that opens with the article is
-also matched without its ا (لِلرَّحْمَنِ). A `Short` word is read with an ا
+A word that matches an entry of [lexicon-v1](lexicon-v1.md) is read by that
+entry and is not refused. Any other word is matched here by its letters
+alone, without marks, by itself or behind one or more of أ و ف ب ك ل. Behind
+ل, a word that opens with the article is also matched without its ا
+(لِلرَّحْمَنِ). A `Short` word is read with an ا
 that is not written, and is refused unless a dagger alif is written in it
 (هٰذا، لٰكنّ، اللّٰه). An `Odd` word is always refused. The error spans the
 whole word.
@@ -362,7 +373,8 @@ that are spelled alike, such as لَكُنَّا.
 - **C1 defaults to همزة الوصل**, which reads بَارٌّ and كَافَّة wrongly unless
   the caller picks option 1. No source is claimed for the default.
 - **أنا is read as written**, with its ا, also where recitation drops it.
-- **Refused words are a list**, as the section above says.
+- **Refused words are a list**, as the section above says, and so is
+  lexicon-v1.
 
 ## Sources
 

@@ -28,9 +28,11 @@ that distinction when applying زحاف and عِلّة.
 
 Input is **explicit prosodic beats**: `/` or `1` for متحرك, and `0` for ساكن.
 `watad-kitaba` converts one fully vocalized hemistich to beats by a written
-[rule table](spec/orthography/kitaba-v1.md). It reports an error where the
-table has no rule and for a list of words whose spelling does not show how
-they are read. Where the marks allow two readings it takes a stated default
+[rule table](spec/orthography/kitaba-v1.md), with a
+[lexical table](spec/orthography/lexicon-v1.md) of words whose spelling does
+not show how they are read (هذا، الله، عمرو …). It reports an error where the
+tables have no rule, and for a list of such words that the lexical table
+does not cover. Where the marks allow two readings it takes a stated default
 unless the caller chooses. It is a library only: the CLI still takes beats.
 Text with missing marks is outside its contract, and some of it is read
 wrongly without an error.

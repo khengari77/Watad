@@ -1,9 +1,11 @@
 //! الكتابة العروضية for fully vocalized text: which letters of a hemistich are
 //! read, and whether each is متحرك or ساكن.
 //!
-//! [`convert`] applies the rule table of `spec/orthography/kitaba-v1.md`. A
-//! letter the rules cannot read is an [`Error`] at its byte span, and so is a
-//! word of [`SHORT`] or [`ODD`], whose spelling does not show how it is read.
+//! [`convert`] applies the rule table of `spec/orthography/kitaba-v1.md` and
+//! the lexical table of `spec/orthography/lexicon-v1.md` ([`LEXICON`]), which
+//! says how words are read whose spelling does not show it. A letter the
+//! rules cannot read is an [`Error`] at its byte span, and so is a word of
+//! [`SHORT`] or [`ODD`] that the lexical table does not match.
 //! Where the marks allow two readings there is a [`Site`]: the caller's
 //! choice vector picks one, and option 0 is taken when it does not. Every
 //! beat in the result names the rule and the letter it came from, and
@@ -60,10 +62,14 @@ pub enum Rule {
     /// The vowel of هاء الضمير after a متحرك letter is lengthened into a ساكن
     /// letter.
     Sila,
+    /// A word of the lexical table: a written letter that is not read (no
+    /// beat), or a ساكن letter read after its letter that is not written.
+    Lexical(&'static Entry),
 }
 
 impl Rule {
-    /// Every rule, in the order of the spec's table.
+    /// Every rule of `spec/orthography/kitaba-v1.md`, in the order of its
+    /// table. The entries of [`LEXICON`] are not listed.
     pub const ALL: [Rule; 18] = [
         Rule::Haraka,
         Rule::Sukun,
@@ -85,7 +91,8 @@ impl Rule {
         Rule::Sila,
     ];
 
-    /// The rule's id in `spec/orthography/kitaba-v1.md`.
+    /// The rule's id in `spec/orthography/kitaba-v1.md`, or the entry's id in
+    /// `spec/orthography/lexicon-v1.md`.
     pub const fn id(self) -> &'static str {
         match self {
             Rule::Haraka => "K01",
@@ -106,6 +113,7 @@ impl Rule {
             Rule::Joined => "K16",
             Rule::Saturated => "K17",
             Rule::Sila => "K18",
+            Rule::Lexical(entry) => entry.id,
         }
     }
 }
@@ -159,9 +167,17 @@ pub struct Site {
     pub taken: u8,
 }
 
+/// The revision of the tables [`convert`] applies. Revision 1 was
+/// `kitaba-v1` alone, which refused every word of [`SHORT`] and [`ODD`];
+/// revision 2 adds [`LEXICON`]. A [`Reading`] names its revision, and
+/// [`check`] replays only a reading of this one.
+pub const REVISION: u16 = 2;
+
 /// The trace of one hemistich.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Reading {
+    /// The [`REVISION`] that gave the reading.
+    pub revision: u16,
     /// In text order. Every written letter has at least one step.
     pub steps: Vec<Step>,
     /// In text order.
@@ -191,7 +207,8 @@ pub enum Fault {
     /// A letter with no mark where the rules need one.
     Unmarked,
     /// A spelling the table does not cover yet, a word of [`SHORT`] or
-    /// [`ODD`], or two ساكن letters where the language has none.
+    /// [`ODD`] that [`LEXICON`] does not match, or two ساكن letters where the
+    /// language has none.
     Unsupported,
     /// A choice vector that is longer than the sites met, or names an option
     /// a site does not have.
@@ -208,7 +225,7 @@ pub struct Error {
 }
 
 /// True if `reading` is what [`convert`] gives for `text` under the reading's
-/// own choices.
+/// own choices, in this [`REVISION`].
 pub fn check(text: &str, reading: &Reading) -> bool {
     convert(text, &reading.choices()).as_ref() == Ok(reading)
 }
@@ -216,13 +233,22 @@ pub fn check(text: &str, reading: &Reading) -> bool {
 /// Reads one hemistich. `choices[k]` picks the option at the k-th [`Site`];
 /// sites past the end of `choices` take option 0.
 pub fn convert(text: &str, choices: &[u8]) -> Result<Reading, Error> {
-    let letters = letters(text)?;
+    let mut letters = letters(text)?;
+    lexicon(&mut letters);
     refuse(&letters)?;
+    // A letter the lexical table silences is not seen by the rules; its step
+    // joins the trace at the end.
+    let (silent, letters): (Vec<_>, Vec<_>) = letters
+        .into_iter()
+        .partition(|l| matches!(l.lexical, Lexical::Silent(_)));
     let mut pass = Pass {
         letters: &letters,
         choices,
         prev: Prev::Open,
-        out: Reading::default(),
+        out: Reading {
+            revision: REVISION,
+            ..Reading::default()
+        },
         places: Vec::new(),
     };
     for i in 0..letters.len() {
@@ -230,9 +256,27 @@ pub fn convert(text: &str, choices: &[u8]) -> Result<Reading, Error> {
             pass.prev = Prev::Open;
         }
         pass.letter(i)?;
+        if let Lexical::Added(entry) = letters[i].lexical {
+            // No entry adds a letter at the end of a word (the lexicon test
+            // checks), so this one is never shortened or joined.
+            pass.still(i, Rule::Lexical(entry), true);
+            pass.prev = Prev::Still;
+        }
     }
     pass.end()?;
     meeting(&pass.out, &pass.places)?;
+    for l in silent {
+        if let Lexical::Silent(entry) = l.lexical {
+            pass.out.steps.push(Step {
+                rule: Rule::Lexical(entry),
+                start: l.start,
+                end: l.end,
+                beat: None,
+            });
+        }
+    }
+    // Stable: the steps of one letter keep their order.
+    pass.out.steps.sort_by_key(|s| s.start);
     if choices.len() > pass.out.sites.len() {
         return Err(Error {
             fault: Fault::Choices,
@@ -280,6 +324,18 @@ struct Letter {
     mark: Mark,
     shadda: bool,
     dagger: bool,
+    lexical: Lexical,
+}
+
+/// What the lexical table says of a letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lexical {
+    /// Nothing: the rules read it.
+    No,
+    /// It is not read.
+    Silent(&'static Entry),
+    /// A ساكن letter that is not written is read after it.
+    Added(&'static Entry),
 }
 
 impl Letter {
@@ -306,6 +362,11 @@ impl Letter {
     }
 }
 
+/// A letter of the input alphabet.
+fn letter(c: char) -> bool {
+    matches!(c, 'ء'..='غ' | 'ف'..='ي' | WASLA)
+}
+
 /// The letters of `text` with their marks. Tanwin fath written on its ا or ى
 /// is moved to the letter before.
 fn letters(text: &str) -> Result<Vec<Letter>, Error> {
@@ -323,7 +384,7 @@ fn letters(text: &str) -> Result<Vec<Letter>, Error> {
         if c == TATWEEL {
             continue;
         }
-        if matches!(c, 'ء'..='غ' | 'ف'..='ي' | WASLA) {
+        if letter(c) {
             out.push(Letter {
                 base: c,
                 start,
@@ -332,6 +393,7 @@ fn letters(text: &str) -> Result<Vec<Letter>, Error> {
                 mark: Mark::None,
                 shadda: false,
                 dagger: false,
+                lexical: Lexical::No,
             });
             open = true;
             continue;
@@ -385,10 +447,150 @@ fn letters(text: &str) -> Result<Vec<Letter>, Error> {
     Ok(out)
 }
 
+/// A word of the lexical table: a word whose spelling misstates how it is
+/// read. [`Entry::id`] is its stable name in `spec/orthography/lexicon-v1.md`.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct Entry {
+    pub id: &'static str,
+    /// The word as written, with its marks. After a letter and its marks,
+    /// `*` means that the text may give that letter any marks (its ending),
+    /// `-` that the letter is not read, and `+` that a ساكن letter is read
+    /// after it that is not written.
+    pub written: &'static str,
+}
+
+/// The lexical table of `spec/orthography/lexicon-v1.md`. A word matches an
+/// entry when its letters and marks are those of [`Entry::written`], by
+/// itself or behind one or more of أ و ف ب ك ل, and no dagger alif is
+/// written in it. Behind ل, an entry that opens with the article also
+/// matches without its ا (لِلرَّحْمَنِ).
+pub const LEXICON: [Entry; 23] = [
+    entry("L01", "هَ+ذَا"),
+    entry("L02", "هَ+ذِه*"),
+    entry("L03", "هَ+ذَان*"),
+    entry("L04", "هَ+ذَيْن*"),
+    entry("L05", "هَ+ؤُلَاء*"),
+    entry("L06", "هَ+كَذَا"),
+    entry("L07", "ذَ+لِك*"),
+    entry("L08", "لَ+كِن*"),
+    entry("L09", "اللَّ+ه*"),
+    entry("L10", "لِلَّ+ه*"),
+    entry("L11", "اللَّ+هُم*"),
+    entry("L12", "إِلَ+ه*"),
+    entry("L13", "الرَّحْمَ+ن*"),
+    entry("L14", "دَاوُ+د*"),
+    entry("L15", "طَاوُ+س*"),
+    entry("L16", "عَمْر*و-"),
+    entry("L17", "مِا-ئَة*"),
+    entry("L18", "مِا-ئَتَان*"),
+    entry("L19", "أُو-لَ+ئِك*"),
+    entry("L20", "أُو-لُو"),
+    entry("L21", "أُو-لِي"),
+    entry("L22", "أُو-لَات*"),
+    entry("L23", "أُو-لَاء*"),
+];
+
+const fn entry(id: &'static str, written: &'static str) -> Entry {
+    Entry { id, written }
+}
+
+/// A letter of [`Entry::written`]: the letter with its marks, whether the
+/// text chooses its marks, and whether it is read.
+#[derive(Debug, Clone, Copy)]
+struct Mold {
+    letter: Letter,
+    free: bool,
+    edit: Edit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edit {
+    Read,
+    Silent,
+    Added,
+}
+
+/// The letters of `written`. A form that does not parse has none, and so
+/// matches no word.
+fn molds(written: &str) -> Vec<Mold> {
+    let mut plain = String::new();
+    let mut flags: Vec<(bool, Edit)> = Vec::new();
+    for c in written.chars() {
+        match (c, flags.last_mut()) {
+            ('*', Some(flag)) => flag.0 = true,
+            ('-', Some(flag)) => flag.1 = Edit::Silent,
+            ('+', Some(flag)) => flag.1 = Edit::Added,
+            _ => {
+                if letter(c) {
+                    flags.push((false, Edit::Read));
+                }
+                plain.push(c);
+            }
+        }
+    }
+    let letters = letters(&plain).unwrap_or_default();
+    letters
+        .into_iter()
+        .zip(flags)
+        .map(|(letter, (free, edit))| Mold { letter, free, edit })
+        .collect()
+}
+
+/// True if `word` is the letters of `molds`, with their marks where the
+/// entry fixes them, and has no dagger alif.
+fn fits(word: &[Letter], molds: &[Mold]) -> bool {
+    let base = |l: &Letter| if l.base == WASLA { 'ا' } else { l.base };
+    word.len() == molds.len()
+        && word.iter().zip(molds).all(|(l, m)| {
+            let marks = (l.mark, l.shadda) == (m.letter.mark, m.letter.shadda);
+            base(l) == base(&m.letter) && !l.dagger && (m.free || marks)
+        })
+}
+
+/// The entry `word` matches after its first `at` letters, which are
+/// [`clitic`] letters, and the letters of the entry that it matches.
+fn find(word: &[Letter]) -> Option<(usize, &'static Entry, Vec<Mold>)> {
+    for at in 0..=word.len() {
+        let before = at.checked_sub(1).map(|b| word[b].base);
+        if before.is_some_and(|c| !clitic(c)) {
+            return None;
+        }
+        let rest = &word[at..];
+        for entry in &LEXICON {
+            let molds = molds(entry.written);
+            if fits(rest, &molds) {
+                return Some((at, entry, molds));
+            }
+            // Behind لِ the article loses its ا: لِلرَّحْمَنِ.
+            let article = molds.first().is_some_and(|m| m.letter.base == 'ا');
+            if before == Some('ل') && article && fits(rest, &molds[1..]) {
+                return Some((at, entry, molds[1..].to_vec()));
+            }
+        }
+    }
+    None
+}
+
+/// Marks the letters of each word that matches an entry of [`LEXICON`].
+fn lexicon(letters: &mut [Letter]) {
+    for word in letters.chunk_by_mut(|a, b| a.word == b.word) {
+        if let Some((at, entry, molds)) = find(word) {
+            for (l, m) in word[at..].iter_mut().zip(molds) {
+                l.lexical = match m.edit {
+                    Edit::Read => Lexical::No,
+                    Edit::Silent => Lexical::Silent(entry),
+                    Edit::Added => Lexical::Added(entry),
+                };
+            }
+        }
+    }
+}
+
 /// Words read with an ا that their spelling leaves out, by their letters.
 /// Each is refused, alone or behind أ و ف ب ك ل, unless a dagger alif is
-/// written in it. A word that opens with the article is also refused behind
-/// ل without its ا (للرحمن). The list is not complete.
+/// written in it or [`LEXICON`] matches it. A word that opens with the
+/// article is also refused behind ل without its ا (للرحمن). The list is not
+/// complete.
 pub const SHORT: [&str; 34] = [
     "هذا",
     "هذه",
@@ -428,7 +630,7 @@ pub const SHORT: [&str; 34] = [
 
 /// Words written with a letter that is not read, or read with a letter the
 /// marks cannot show, by their letters. Each is refused, alone or behind
-/// أ و ف ب ك ل. The list is not complete.
+/// أ و ف ب ك ل, unless [`LEXICON`] matches it. The list is not complete.
 pub const ODD: [&str; 11] = [
     "أولئك",
     "أولئكم",
@@ -443,9 +645,13 @@ pub const ODD: [&str; 11] = [
     "مائتان",
 ];
 
-/// Refuses the words of [`SHORT`] and [`ODD`].
+/// Refuses the words of [`SHORT`] and [`ODD`] that [`LEXICON`] did not
+/// match.
 fn refuse(letters: &[Letter]) -> Result<(), Error> {
     for word in letters.chunk_by(|a, b| a.word == b.word) {
+        if word.iter().any(|l| l.lexical != Lexical::No) {
+            continue;
+        }
         let dagger = word.iter().any(|l| l.dagger);
         let bases: String = word
             .iter()
