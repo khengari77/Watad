@@ -4,8 +4,6 @@
 //! changes. It never consults a meter, profile or position: source eligibility
 //! remains a separate boundary. Every successful edit is checked against the
 //! actual letter state and ownership before it is recorded.
-#[cfg(verus_keep_ghost)]
-use crate::named::Operation;
 use alloc::vec::Vec;
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
@@ -333,8 +331,8 @@ pub open spec fn apply_change(
                     Err(Error::Precondition)
                 } else {
                     let action = match crate::named::zihaf_action(z) {
-                        Operation::Delete => Action::Delete,
-                        Operation::Silence => Action::Silence,
+                        crate::named::Operation::Delete => Action::Delete,
+                        crate::named::Operation::Silence => Action::Silence,
                     };
                     edit_norm(p, letters, at, expected, action)
                 }
@@ -929,8 +927,8 @@ proof fn apply_change_invariant(
                     assert(false);
                 } else {
                     let action = match crate::named::zihaf_action(z) {
-                        Operation::Delete => Action::Delete,
-                        Operation::Silence => Action::Silence,
+                        crate::named::Operation::Delete => Action::Delete,
+                        crate::named::Operation::Silence => Action::Silence,
                     };
                     assert(action == Action::Silence ==> expected == 1);
                     edit_norm_invariant(

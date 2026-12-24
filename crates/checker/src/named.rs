@@ -180,7 +180,12 @@ impl Zihaf {
 
     /// The precondition on the struck letter.
     pub const fn precondition(self) -> (p: Precondition)
-        ensures p == (if zihaf_expected(self) == 0 { Precondition::Sakin } else { Precondition::Mutaharrik }),
+        ensures
+            p == (if zihaf_expected(self) == 0 {
+                Precondition::Sakin
+            } else {
+                Precondition::Mutaharrik
+            }),
     {
         match self {
             Zihaf::Khabn | Zihaf::Tayy | Zihaf::Qabd | Zihaf::Kaf => Precondition::Sakin,
