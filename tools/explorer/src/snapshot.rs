@@ -672,6 +672,24 @@ mod tests {
     }
 
     #[test]
+    fn an_unconstrained_profile_is_reported_as_one() {
+        let built = catalog::meters()
+            .find_map(|m| catalog::hashimi(m).unwrap())
+            .unwrap();
+        let d = built.definition();
+        let profile = MeterProfile::new(watad_lugha::meter::Definition {
+            id: d.id,
+            meter: d.meter,
+            source: d.source,
+            binding: BindingPolicy::Unconstrained,
+            forms: d.forms.clone(),
+            requirements: d.requirements.clone(),
+        })
+        .unwrap();
+        assert_eq!(usage(&profile).unwrap().binding, Binding::Unconstrained);
+    }
+
+    #[test]
     fn binding_policies_keep_their_names() {
         assert_eq!(
             Binding::from(BindingPolicy::FixedDarbClass),
@@ -684,9 +702,11 @@ mod tests {
         let names = [Binding::FixedDarbClass, Binding::Unconstrained]
             .map(|b| serde_json::to_string(&b).unwrap());
         assert_eq!(names, [r#""fixed_darb_class""#, r#""unconstrained""#]);
-        // The page names both values it branches on.
+        // The page gives each value its own rule and refuses any other.
         let page = include_str!("../web/app.js");
-        assert!(page.contains("m.binding==='fixed_darb_class'"));
+        assert!(page.contains("fixed_darb_class:'تثبت"));
+        assert!(page.contains("unconstrained:'لا تثبت"));
+        assert!(page.contains("if(!Object.hasOwn(BINDING,b))throw"));
     }
 
     #[test]

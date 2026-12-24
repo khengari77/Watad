@@ -8,8 +8,10 @@ cargo run -p watad-explorer --locked --offline
 
 Open **http://127.0.0.1:3030**. Stop with Ctrl-C. Choose another port with
 `-- --port 3031`. This is an internal local development server. It binds only
-to loopback and answers only requests whose `Host` is a loopback name. No Node
-build, external assets, CDN or account is needed.
+to loopback and answers only requests whose `Host` is a loopback name. It
+serves at most 64 connections at once and closes the rest unanswered; with a
+descriptor limit below that (`ulimit -n`), new connections wait in the backlog
+instead. No Node build, external assets, CDN or account is needed.
 
 The Arabic graph starts with the five circles. Click a circle or meter, then
 select a layout/context/terminal class. Choose permitted half paths or display
@@ -53,8 +55,8 @@ documented in `spec/profiles/classical-v1.md`.
 
 `GET /api/catalog` returns the complete snapshot (`schema` 3; every index in it
 is zero-based). Each used meter carries its profile's `binding` policy, and the
-page states the poem-level rule from it. `GET /health` returns `ok`. To export without starting the
-server:
+page states the poem-level rule from it. `GET /health` returns `ok`. To export
+without starting the server:
 
 ```sh
 cargo run -p watad-explorer --locked --offline -- --export-json > target/watad-graph.json

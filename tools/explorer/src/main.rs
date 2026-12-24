@@ -141,9 +141,11 @@ fn mode(args: &[String]) -> Result<Mode, String> {
     }
 }
 
-/// Connections served at once. Each holds a thread for at most the header
-/// deadline plus the write timeout; past the limit a connection is closed
-/// unanswered.
+/// Connections served at once; past the limit a connection is closed
+/// unanswered. Each holds a thread for at most the header deadline plus the
+/// write timeout only while the reply fits in the socket's send buffer:
+/// `write_all` retries a partial write, and each retry gets the whole write
+/// timeout again, so a reader that drains slowly can hold its place longer.
 const CONNECTION_LIMIT: usize = 64;
 
 /// One of the `CONNECTION_LIMIT` places, given back when dropped.
@@ -168,8 +170,8 @@ impl Drop for Place {
 /// Local development tool: the catalog is built once, before accepting
 /// traffic. One thread per connection keeps an idle socket from stalling the
 /// others; reads are bounded in size and time, and connections in number.
-fn run(listener: TcpListener, catalog: Arc<str>, limit: usize) {
-    let live = Arc::new(AtomicUsize::new(0));
+/// `live` counts the connections being served.
+fn run(listener: TcpListener, catalog: Arc<str>, live: &Arc<AtomicUsize>, limit: usize) {
     for stream in listener.incoming() {
         let stream = match stream {
             Ok(stream) => stream,
@@ -180,7 +182,7 @@ fn run(listener: TcpListener, catalog: Arc<str>, limit: usize) {
                 continue;
             }
         };
-        let Some(place) = Place::take(&live, limit) else {
+        let Some(place) = Place::take(live, limit) else {
             continue;
         };
         let catalog = Arc::clone(&catalog);
@@ -211,7 +213,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Watad explorer: http://{} (Ctrl-C to stop)",
         listener.local_addr()?
     );
-    run(listener, catalog, CONNECTION_LIMIT);
+    run(listener, catalog, &Arc::default(), CONNECTION_LIMIT);
     Ok(())
 }
 
@@ -399,19 +401,24 @@ mod tests {
     fn connections_past_the_limit_are_closed_until_a_place_frees() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        thread::spawn(move || run(listener, "CATALOG".into(), 1));
+        let live = Arc::new(AtomicUsize::new(0));
+        let served = Arc::clone(&live);
+        thread::spawn(move || run(listener, "CATALOG".into(), &served, 1));
+        let until = |n: usize| {
+            let start = Instant::now();
+            while live.load(Ordering::Acquire) != n {
+                assert!(start.elapsed() < Duration::from_secs(5), "never {n} live");
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
         let idle = TcpStream::connect(address).unwrap();
-        // The idle connection holds the only place once it is accepted.
-        let start = Instant::now();
-        while health(address).ends_with("ok\n") {
-            assert!(start.elapsed() < Duration::from_secs(5), "never refused");
-        }
+        // The idle connection holds the only place, well inside its deadline.
+        until(1);
+        assert_eq!(health(address), "");
+        assert_eq!(live.load(Ordering::Acquire), 1);
         drop(idle);
-        let start = Instant::now();
-        while !health(address).ends_with("ok\n") {
-            assert!(start.elapsed() < Duration::from_secs(5), "never freed");
-            thread::sleep(Duration::from_millis(10));
-        }
+        until(0);
+        assert!(health(address).ends_with("ok\n"));
     }
 
     #[test]
@@ -432,7 +439,14 @@ mod tests {
     fn an_idle_connection_does_not_stall_another() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        thread::spawn(move || run(listener, "CATALOG".into(), CONNECTION_LIMIT));
+        thread::spawn(move || {
+            run(
+                listener,
+                "CATALOG".into(),
+                &Arc::default(),
+                CONNECTION_LIMIT,
+            )
+        });
         let _idle = TcpStream::connect(address).unwrap();
         let start = Instant::now();
         let mut client = TcpStream::connect(address).unwrap();
