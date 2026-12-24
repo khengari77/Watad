@@ -314,6 +314,7 @@ dependencies = [
 name = "watad-checker"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "verus_builtin_macros",
  "watad-types",
 ]

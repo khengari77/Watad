@@ -9,5 +9,8 @@ license.workspace = true
 watad-types = { path = "../types" }
 verus_builtin_macros = "=0.0.0-2026-09-20-0158"
 
+[dev-dependencies]
+proptest = { version = "1.11", default-features = false, features = ["std"] }
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }

@@ -110,8 +110,8 @@ def main():
         # Cargo keeps the workspace's Rust 1.92 pin and normal toolchain home.
         test_env = dict(os.environ)
         test_env.setdefault("PROPTEST_CASES", "512")
-        run("Cargo runtime integration (all lugha suites and independent oracles)",
-            ["cargo", "test", "-p", "watad-lugha", "--tests",
+        run("Cargo runtime integration (all checker and lugha suites and independent oracles)",
+            ["cargo", "test", "-p", "watad-checker", "-p", "watad-lugha", "--tests",
              "--locked", "--offline"], env=test_env)
         if args.negative_control:
             controls = [
