@@ -114,7 +114,7 @@ fn every_entry_is_read_behind_every_clitic() {
 #[test]
 fn every_vector_reads_as_the_table_says() {
     let vectors = rows("X");
-    assert_eq!(vectors.len(), 11);
+    assert_eq!(vectors.len(), 13);
     for row in vectors {
         let reading = read(row[1]);
         assert_eq!(beats(&reading), row[2], "{row:?}");
@@ -172,15 +172,19 @@ fn a_lexical_step_spans_its_letter_and_replays() {
 
 #[test]
 fn a_word_matches_only_after_clitic_letters_and_as_a_whole() {
-    // A letter that is not a clitic in front, a letter more at the end, and
-    // a clitic without the article's ل: none is the entry.
-    for text in ["تَهَذَا", "هَذَاكَ", "وَهَذَااَ"] {
-        if let Ok(reading) = convert(text, &[]) {
-            assert!(lexical(&reading).is_empty(), "{text}");
-        }
+    // A letter that is not a clitic in front, alone or before a clitic, and a
+    // letter more at the end: none is the entry, and each is read as written.
+    for text in ["تَهَذَا", "تَوَهَذَا", "هَذَاكَ"] {
+        assert!(lexical(&read(text)).is_empty(), "{text}");
     }
-    // The ا of the article is dropped behind ل only.
-    assert!(convert("بِرَّحْمَنِ", &[]).map_or(true, |r| lexical(&r).is_empty()));
+    // Behind بِ the article keeps its ا. Without it the matcher finds no
+    // entry (its unit test checks), and the rules refuse the unmarked ل.
+    let error = convert("بِلرَّحْمَنِ", &[]).unwrap_err();
+    let lam = "بِ".len();
+    assert_eq!(
+        (error.fault, error.start, error.end),
+        (Fault::Unmarked, lam, lam + "ل".len())
+    );
     // The written ا of هذا ends the word, and is shortened before همزة
     // الوصل as any long vowel is (K15).
     assert_eq!(beats(&read("هَذَا الْقَوْلُ")), "`/0/0/0/0`");
