@@ -31,6 +31,11 @@ pub mod catalog;
 pub mod meter;
 pub mod program;
 
+/// Scratch: untested on purpose, so that the mutants job fails and uploads.
+pub fn scratch_survivor(x: u8) -> u8 {
+    x.wrapping_add(1)
+}
+
 use watad_types::{Beat, Foot, FootId};
 
 pub use watad_tahwil::{
