@@ -91,7 +91,7 @@ more of أ و ف ب ك ل (each with a plain vowel) at the front of a word, when
 
 - the letter before it has a kasra or damma (بِالقمر); or
 - the letter before it has a fatha and the letter after it is ساكن and is not
-  the last letter of the hemistich (وَاسْمع), or is an unmarked ل that is not
+  the last letter of its word (وَاسْمع), or is an unmarked ل that is not
   itself before an ا or ى (وَالقمر).
 
 After a fatha and before a متحرك letter the ا is a long vowel (وَالِد). Before
@@ -100,9 +100,12 @@ a doubled letter both readings exist, and that is choice C1.
 In K15, a long vowel is an ا or ى, a و after a damma, or a ي after a kasra.
 A و or ي after a fatha falls under K16.
 
-Two ساكن letters may meet only where a doubled letter follows a long vowel
-(دابّة) and at the end of the hemistich. Anywhere else the second is an
-error: the text was not vocalized as these rules expect (يَابْنَ for يَا ابْنَ).
+Two ساكن letters may meet only where a doubled letter follows a long vowel of
+its own word (دابّة) and at the end of the hemistich. Anywhere else the second
+is an error: the text was not vocalized as these rules expect (يَابْنَ for
+يَا ابْنَ). This includes a doubled letter that opens a word after a ساكن or a
+tanwin (مِنْ رَّبِّ، غَفُورٌ رَّحِيمٌ), the way some texts mark a nun merged into
+the next word: this revision does not read that spelling.
 
 ## Choices
 
@@ -269,6 +272,13 @@ Position is the index of the character where the error's span starts.
 | E50 | قَلِلقَ | Unmarked | 4 |
 | E51 | وَكان | Unmarked | 2 |
 | E52 | قَ ّ | Marks | 3 |
+| E53 | مِنْ رَّبِّ | Unsupported | 5 |
+| E54 | قُلْبَّ قَ | Unsupported | 4 |
+| E55 | غَفُورٌ رَّحِيمٌ | Unsupported | 8 |
+| E56 | قَالُوا رَّبَّنَا | Unsupported | 8 |
+| E57 | فَاتْ قَالَ | Unsupported | 3 |
+| E58 | لِلرَّحْمَنِ | Unsupported | 0 |
+| E59 | ٱللَّهُ | Unsupported | 0 |
 
 `Unknown`: a character outside the input alphabet. `Marks`: a mark with no
 letter, a repeated mark, or marks the rules do not read together. `Unmarked`:
@@ -278,9 +288,11 @@ cover, a refused word, or two ساكن letters where the language has none.
 ## Refused words
 
 A word is matched by its letters alone, without marks, by itself or behind
-one or more of أ و ف ب ك ل. A `Short` word is read with an ا that is not
-written, and is refused unless a dagger alif is written in it (هٰذا، لٰكنّ،
-اللّٰه). An `Odd` word is always refused. The error spans the whole word.
+one or more of أ و ف ب ك ل. Behind ل, a word that opens with the article is
+also matched without its ا (لِلرَّحْمَنِ). A `Short` word is read with an ا
+that is not written, and is refused unless a dagger alif is written in it
+(هٰذا، لٰكنّ، اللّٰه). An `Odd` word is always refused. The error spans the
+whole word.
 
 | Id | Word | Kind |
 | --- | --- | --- |
