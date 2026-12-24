@@ -31,7 +31,8 @@ to an empty vector, but does not match a nonempty sadr.
 
 The parser does not infer Arabic pronunciation, vocalization, or orthography.
 `watad_kitaba::convert` turns one fully vocalized hemistich into beats under
-the rules of [kitaba-v1](../spec/orthography/kitaba-v1.md); it is separate from
+the rules of [kitaba-v1](../spec/orthography/kitaba-v1.md) and the words of
+[lexicon-v1](../spec/orthography/lexicon-v1.md); it is separate from
 the parser and from recognition, and nothing here calls it.
 
 ## Profile selection

@@ -779,7 +779,9 @@ mod tests {
         assert_eq!(read.rules, Some(vec!["K01", "K05", "K01", "K17"]));
         let read = kitaba("كِتَابًا").unwrap();
         assert_eq!(read.rules, Some(vec!["K01", "K01", "K05", "K01", "K04"]));
-        assert_eq!(kitaba("هَذَا"), Err((Fault::Unsupported, "هَذَا".into())));
+        let read = kitaba("هَذَا").unwrap();
+        assert_eq!(read.rules, Some(vec!["K01", "L01", "K01", "K05"]));
+        assert_eq!(kitaba("لَكُنَّا"), Err((Fault::Unsupported, "لَكُنَّا".into())));
         assert_eq!(kitaba("قَ1"), Err((Fault::Unknown, "1".into())));
     }
 
@@ -931,7 +933,7 @@ mod tests {
     #[test]
     fn a_hemistich_without_beats_makes_the_verse_an_error() {
         let p = profiles();
-        for (text, half) in [(["هَذَا", "قَالَ"], "صدر"), (["قَالَ", "هَذَا"], "عجز")]
+        for (text, half) in [(["لَكُنْ", "قَالَ"], "صدر"), (["قَالَ", "لَكُنْ"], "عجز")]
         {
             let rows = [row("v", "الطويل", text, ["/0/0", "/0/0"])];
             let verse = gold(&rows).unwrap().remove(0);
@@ -944,7 +946,7 @@ mod tests {
                 (1, 1, 0, 1)
             );
             assert_eq!(score.faults.get("Unsupported"), Some(&1));
-            assert_eq!(notes, [format!("v {half}: Unsupported at «هَذَا»")]);
+            assert_eq!(notes, [format!("v {half}: Unsupported at «لَكُنْ»")]);
         }
     }
 
@@ -1000,7 +1002,7 @@ mod tests {
         let p = profiles();
         let rows = [
             row("imru", "الطويل", [SADR, AJUZ], GOLD),
-            row("x", "الهزج", ["هَذَا", "قَالَ"], ["/", "/"]),
+            row("x", "الهزج", ["لَكُنْ", "قَالَ"], ["/", "/"]),
         ];
         let summary = evaluate("seed.tsv", &gold(&rows).unwrap(), &p).unwrap();
         let expected = "\
@@ -1022,7 +1024,7 @@ kitaba faults by hemistich: Unsupported 1
 kitaba edits by rule: K01 1, K05 1, K17 1
 
 kitaba disagreements:
-  x صدر: Unsupported at «هَذَا»
+  x صدر: Unsupported at «لَكُنْ»
   x عجز: read /0/0, gold /
 
 verses (label: gold | kitaba | naive):

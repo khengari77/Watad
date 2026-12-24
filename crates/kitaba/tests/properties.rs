@@ -4,11 +4,55 @@ use proptest::prelude::*;
 use watad_kitaba::{check, convert};
 
 /// Pieces of text. Most are a letter with a mark, so that most texts have a
-/// reading; the last few are single characters, so that some do not.
-const PIECES: [&str; 42] = [
-    "هُ", "هِ", "قَ", "مِ", "لُ", "بَ", "وَ", "يَ", "فَ", "كَ", "لِ", "بِ", "دْ", "لْ", "وْ", "يْ", "نْ", "قَّ", "لَّ",
-    "مٌ", "بٍ", "بًا", "تًى", "ا", "ا", "ى", "و", "ي", "ال", "ٱل", "آ", "إ", "هَٰ", " ", " ", " ", "ل",
-    "\u{64E}", "\u{651}", "\u{652}", "\u{640}", "x",
+/// reading; the last few are single characters, so that some do not. A few
+/// are words of the lexical table, so that its steps meet the others.
+const PIECES: [&str; 46] = [
+    "هَذَا",
+    "عَمْرٌو",
+    "أُولَئِكَ",
+    "اللَّهِ",
+    "هُ",
+    "هِ",
+    "قَ",
+    "مِ",
+    "لُ",
+    "بَ",
+    "وَ",
+    "يَ",
+    "فَ",
+    "كَ",
+    "لِ",
+    "بِ",
+    "دْ",
+    "لْ",
+    "وْ",
+    "يْ",
+    "نْ",
+    "قَّ",
+    "لَّ",
+    "مٌ",
+    "بٍ",
+    "بًا",
+    "تًى",
+    "ا",
+    "ا",
+    "ى",
+    "و",
+    "ي",
+    "ال",
+    "ٱل",
+    "آ",
+    "إ",
+    "هَٰ",
+    " ",
+    " ",
+    " ",
+    "ل",
+    "\u{64E}",
+    "\u{651}",
+    "\u{652}",
+    "\u{640}",
+    "x",
 ];
 
 /// Characters the converter passes over without a step.
@@ -49,6 +93,26 @@ proptest! {
                     prop_assert!(reading.steps.iter().any(|s| (s.start, s.end) == (site.start, site.end)));
                 }
             }
+        }
+    }
+}
+
+proptest! {
+    /// Any string of Arabic letters, marks, spaces and the markers of the
+    /// lexical table converts without a panic, and a reading replays.
+    #[test]
+    fn any_arabic_text_converts_without_a_panic(
+        chars in prop::collection::vec(
+            prop_oneof![
+                prop::char::range('\u{621}', '\u{671}'),
+                prop::sample::select(vec![' ', '*', '-', '+', 'x']),
+            ],
+            0..16,
+        ),
+    ) {
+        let text: String = chars.into_iter().collect();
+        if let Ok(reading) = convert(&text, &[]) {
+            prop_assert!(check(&text, &reading));
         }
     }
 }
