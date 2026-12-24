@@ -122,15 +122,17 @@ beyond its own operators. Code inside `verus!` is held by the Verus job to its
 The mutants job reads no cargo-mutants config file. On every push, the check
 job runs `tools/gate-scan`. It takes the lib and bin targets from
 `cargo metadata`, as cargo-mutants does, and fails unless each sits under its
-package's `src` with `#![forbid(unsafe_code)]`. It rejects `#[path]`, so every
-module cargo-mutants follows is under some `src`, and in every `.rs` file there
-it fails on a path-qualified `...::test` attribute, an attribute naming
-`mutants`, an `unsafe fn`, and any raw identifier such as `r#path`, which both
-tools would read as a different name. It fails on a `macro_rules!` other than
-the `watad-types` table macros, on `include!` anywhere, and on a macro
-invocation in item, impl or trait position other than `verus!` and those table
-macros. The arguments of std and dependency macros in statement or expression
-position, such as `assert!`, are not mutated.
+package's `src` with `#![forbid(unsafe_code)]`. It rejects `#[path]`, also in
+a macro's arguments, so every module cargo-mutants follows is under some `src`,
+and in every `.rs` file there it fails on a path-qualified `...::test`
+attribute, an attribute naming `mutants`, an `unsafe fn`, and any raw
+identifier such as `r#path`, which both tools would read as a different name.
+It fails on a `macro_rules!` other than the `watad-types` table macros, on
+`include!` anywhere, and on a macro invocation in item, impl or trait position
+other than `verus!` and those table macros. In any macro's arguments, at any depth, it also fails on `include`
+renamed, on a `mod` without a body and on a `macro_rules!`. The arguments of
+std and dependency macros in statement or expression position, such as
+`assert!`, are not mutated.
 
 gate-scan also reads every `verus!` block, in any position and in a
 `macro_rules!` body, with Verus's own parser. It fails on an exec fn without an
@@ -139,7 +141,7 @@ says. It fails on any word of its `HOLES` list in a `verus!` block or in an
 attribute: `external` and its relatives, the external specification forms,
 assumed termination, `axiom`, `admit`, `assume`, `assume_new`,
 `automatically_derived` and `internal`. Inside `verus!` it fails on a macro in
-item, impl or trait position and on a `mod` without a body.
+item, impl or trait position, and, as in any macro, on a `mod` without a body.
 
 `verus!` may appear only in the three crates the Verus job verifies. In those
 crates a condition could give cargo code that Verus never sees, so `cfg`,
@@ -147,19 +149,25 @@ crates a condition could give cargo code that Verus never sees, so `cfg`,
 anywhere else, also as `cfg!` and in a macro body:
 
 - `cfg(test)` and `cfg_attr(not(test), no_std)`;
-- `cfg(verus_keep_ghost)` on a `use`, `struct`, `enum` or `type`;
+- `cfg(verus_keep_ghost)` on `use vstd::prelude::*;` and on a `struct` or
+  `enum`, only at module level: the top of a file, or of a `mod` or `verus!`
+  body there, not in a fn body or block;
 - `cfg(not(verus_keep_ghost))` on `use verus_builtin_macros::verus;`;
 - `cfg_attr(verus_keep_ghost, ..)` adding `derive(Structural)`,
   `verifier::opaque` or `verifier::rlimit(..)`.
 
 These rules read tokens and syntax. They catch mistakes and the direct ways
 around the two tools; they do not prove that cargo and Verus build the same
-program. Known gaps: an import or type that only Verus sees can shadow a name
-cargo takes from a glob import or the prelude; an exec `const` or `static` in
-`verus!` needs no contract; macros in statement or expression position are not
-opened; and the three table macros are trusted by name. The check job also
-fails on a `.cargo` path or a `.gitattributes` file. None of this stops a pull
-request from editing the workflow or gate-scan itself.
+program. Known gaps: `use vstd::prelude::*;`, which only Verus sees, can change
+what a name or method call in shipped code resolves to, by shadowing a name from
+the std prelude or by bringing a trait into scope, and a struct or enum that
+only Verus sees can shadow a name cargo takes from a glob import or the
+prelude; an exec `const` or `static` in `verus!` needs no contract; the
+arguments of a macro in statement or expression position are searched only for
+`verus!`, conditions, `include!`, `path` attributes, `mod x;` and
+`macro_rules!`; and the three table macros are trusted by name. The check job
+also fails on a `.cargo` path or a `.gitattributes` file. None of this stops a
+pull request from editing the workflow or gate-scan itself.
 
 ## License
 
