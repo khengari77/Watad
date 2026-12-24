@@ -1,0 +1,252 @@
+{
+  "file": "seed-v1.tsv",
+  "verses": 27,
+  "gold": {
+    "hemistichs": 54,
+    "read": 54,
+    "exact": 54,
+    "edits": 0,
+    "gold_beats": 995,
+    "verses": 27,
+    "certified": 24,
+    "certified_right": 24,
+    "ambiguous": 3,
+    "ambiguous_with_label": 3,
+    "none": 0,
+    "error": 0,
+    "faults": {},
+    "rules": {}
+  },
+  "kitaba": {
+    "hemistichs": 54,
+    "read": 53,
+    "exact": 53,
+    "edits": 0,
+    "gold_beats": 976,
+    "verses": 27,
+    "certified": 23,
+    "certified_right": 23,
+    "ambiguous": 3,
+    "ambiguous_with_label": 3,
+    "none": 0,
+    "error": 1,
+    "faults": {
+      "Unsupported": 1
+    },
+    "rules": {}
+  },
+  "naive": {
+    "hemistichs": 54,
+    "read": 54,
+    "exact": 0,
+    "edits": 125,
+    "gold_beats": 995,
+    "verses": 27,
+    "certified": 0,
+    "certified_right": 0,
+    "ambiguous": 0,
+    "ambiguous_with_label": 0,
+    "none": 27,
+    "error": 0,
+    "faults": {},
+    "rules": {}
+  },
+  "majority": {
+    "meter": "الطويل",
+    "right": 3
+  },
+  "rows": [
+    {
+      "id": "tawil-key",
+      "label": "الطويل",
+      "gold": "certified الطويل",
+      "kitaba": "certified الطويل",
+      "naive": "none"
+    },
+    {
+      "id": "tawil-imru",
+      "label": "الطويل",
+      "gold": "certified الطويل",
+      "kitaba": "certified الطويل",
+      "naive": "none"
+    },
+    {
+      "id": "tawil-tarafa",
+      "label": "الطويل",
+      "gold": "certified الطويل",
+      "kitaba": "certified الطويل",
+      "naive": "none"
+    },
+    {
+      "id": "madid-key",
+      "label": "المديد",
+      "gold": "certified المديد",
+      "kitaba": "certified المديد",
+      "naive": "none"
+    },
+    {
+      "id": "madid-muhalhil",
+      "label": "المديد",
+      "gold": "certified المديد",
+      "kitaba": "certified المديد",
+      "naive": "none"
+    },
+    {
+      "id": "basit-key",
+      "label": "البسيط",
+      "gold": "certified البسيط",
+      "kitaba": "certified البسيط",
+      "naive": "none"
+    },
+    {
+      "id": "basit-mutanabbi",
+      "label": "البسيط",
+      "gold": "certified البسيط",
+      "kitaba": "certified البسيط",
+      "naive": "none"
+    },
+    {
+      "id": "wafir-key",
+      "label": "الوافر",
+      "gold": "certified الوافر",
+      "kitaba": "certified الوافر",
+      "naive": "none"
+    },
+    {
+      "id": "wafir-amr",
+      "label": "الوافر",
+      "gold": "certified الوافر",
+      "kitaba": "certified الوافر",
+      "naive": "none"
+    },
+    {
+      "id": "kamil-key",
+      "label": "الكامل",
+      "gold": "certified الكامل",
+      "kitaba": "certified الكامل",
+      "naive": "none"
+    },
+    {
+      "id": "kamil-antara",
+      "label": "الكامل",
+      "gold": "certified الكامل",
+      "kitaba": "certified الكامل",
+      "naive": "none"
+    },
+    {
+      "id": "hazaj-key",
+      "label": "الهزج",
+      "gold": "ambiguous الوافر الهزج",
+      "kitaba": "ambiguous الوافر الهزج",
+      "naive": "none"
+    },
+    {
+      "id": "hazaj-find",
+      "label": "الهزج",
+      "gold": "ambiguous الوافر الهزج",
+      "kitaba": "ambiguous الوافر الهزج",
+      "naive": "none"
+    },
+    {
+      "id": "rajaz-key",
+      "label": "الرجز",
+      "gold": "ambiguous الكامل الرجز",
+      "kitaba": "ambiguous الكامل الرجز",
+      "naive": "none"
+    },
+    {
+      "id": "rajaz-alfiyya",
+      "label": "الرجز",
+      "gold": "certified الرجز",
+      "kitaba": "error Unsupported",
+      "naive": "none"
+    },
+    {
+      "id": "rajaz-atahiya",
+      "label": "الرجز",
+      "gold": "certified الرجز",
+      "kitaba": "certified الرجز",
+      "naive": "none"
+    },
+    {
+      "id": "ramal-wardi",
+      "label": "الرمل",
+      "gold": "certified الرمل",
+      "kitaba": "certified الرمل",
+      "naive": "none"
+    },
+    {
+      "id": "sari-key",
+      "label": "السريع",
+      "gold": "certified السريع",
+      "kitaba": "certified السريع",
+      "naive": "none"
+    },
+    {
+      "id": "munsarih-key",
+      "label": "المنسرح",
+      "gold": "certified المنسرح",
+      "kitaba": "certified المنسرح",
+      "naive": "none"
+    },
+    {
+      "id": "khafif-key",
+      "label": "الخفيف",
+      "gold": "certified الخفيف",
+      "kitaba": "certified الخفيف",
+      "naive": "none"
+    },
+    {
+      "id": "khafif-maarri",
+      "label": "الخفيف",
+      "gold": "certified الخفيف",
+      "kitaba": "certified الخفيف",
+      "naive": "none"
+    },
+    {
+      "id": "mudari-key",
+      "label": "المضارع",
+      "gold": "certified المضارع",
+      "kitaba": "certified المضارع",
+      "naive": "none"
+    },
+    {
+      "id": "muqtadab-key",
+      "label": "المقتضب",
+      "gold": "certified المقتضب",
+      "kitaba": "certified المقتضب",
+      "naive": "none"
+    },
+    {
+      "id": "muqtadab-nuwas",
+      "label": "المقتضب",
+      "gold": "certified المقتضب",
+      "kitaba": "certified المقتضب",
+      "naive": "none"
+    },
+    {
+      "id": "mujtathth-key",
+      "label": "المجتث",
+      "gold": "certified المجتث",
+      "kitaba": "certified المجتث",
+      "naive": "none"
+    },
+    {
+      "id": "mutaqarib-key",
+      "label": "المتقارب",
+      "gold": "certified المتقارب",
+      "kitaba": "certified المتقارب",
+      "naive": "none"
+    },
+    {
+      "id": "mutadarak-key",
+      "label": "المتدارك",
+      "gold": "certified المتدارك",
+      "kitaba": "certified المتدارك",
+      "naive": "none"
+    }
+  ],
+  "disagreements": [
+    "rajaz-alfiyya عجز: Unsupported at «اللَّهَ»"
+  ]
+}

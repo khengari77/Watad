@@ -1,0 +1,1058 @@
+//! The evaluation harness of issue #1, phase 4: text → beats → meter, measured
+//! against a gold file.
+//!
+//! Each verse is read three ways. `gold` takes the gold beats as they are, so
+//! its meter figures are what recognition does with right beats. `kitaba`
+//! converts each hemistich with [`watad_kitaba::convert`] under the default
+//! choices. `naive` is the baseline of issue #1: a letter with a vowel or
+//! tanwin is `/` and every other letter is `0`, with no rules. Each pair of
+//! hemistichs then goes through [`watad_matcher::recognize`] over the sixteen
+//! usage profiles, with no caller-supplied context, as the end-to-end test of
+//! `watad-kitaba` does.
+//!
+//! Nothing here reads the network. The gold format is described in
+//! `tools/eval/README.md`.
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+
+use serde::Serialize;
+use watad_daira::MeterName;
+use watad_kitaba::Fault;
+use watad_lugha::catalog;
+use watad_lugha::meter::{MeterProfile, Scope};
+use watad_types::Beat;
+
+/// The columns of a gold file, in order.
+pub const COLUMNS: [&str; 8] = [
+    "id",
+    "meter",
+    "sadr",
+    "ajuz",
+    "gold_sadr",
+    "gold_ajuz",
+    "source",
+    "check",
+];
+
+/// The seed gold file that ships with the harness.
+pub const SEED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/gold/seed-v1.tsv");
+
+/// The names of the two hemistichs, in order.
+pub const HALVES: [&str; 2] = ["صدر", "عجز"];
+
+/// One row of a gold file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verse {
+    pub id: String,
+    pub meter: MeterName,
+    /// The صدر and the عجز.
+    pub text: [String; 2],
+    /// The gold beats of each.
+    pub gold: [Vec<Beat>; 2],
+    pub source: String,
+    pub check: String,
+}
+
+/// The sixteen usage profiles, in catalog order.
+pub fn profiles() -> Vec<MeterProfile> {
+    catalog::meters()
+        .filter_map(|m| catalog::hashimi(m).ok().flatten())
+        .collect()
+}
+
+/// Reads a gold file. Empty lines and lines that start with `#` are skipped;
+/// the first other line must name [`COLUMNS`], separated by tabs. A meter
+/// must be one of `profiles`.
+pub fn parse_gold(text: &str, profiles: &[MeterProfile]) -> Result<Vec<Verse>, String> {
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
+    let Some((n, header)) = lines.next() else {
+        return Err("no header row".into());
+    };
+    if !header.split('\t').eq(COLUMNS) {
+        return Err(format!(
+            "line {}: the header must be {}",
+            n + 1,
+            COLUMNS.join(" ")
+        ));
+    }
+    let mut verses: Vec<Verse> = Vec::new();
+    for (n, line) in lines {
+        let at = |what: String| format!("line {}: {what}", n + 1);
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [id, meter, sadr, ajuz, gold_sadr, gold_ajuz, source, check] = fields[..] else {
+            return Err(at(format!("{} fields, not 8", fields.len())));
+        };
+        if id.is_empty() || verses.iter().any(|v| v.id == id) {
+            return Err(at(format!("the id {id:?} is empty or repeated")));
+        }
+        let Some(meter) = profiles
+            .iter()
+            .map(|p| p.definition().meter)
+            .find(|m| m.name_ar() == meter)
+        else {
+            return Err(at(format!("no profile for the meter {meter:?}")));
+        };
+        let beats = |cell: &str| {
+            watad_matcher::parse(cell).map_err(|e| at(format!("{:?} is not a beat", e.character)))
+        };
+        verses.push(Verse {
+            id: id.into(),
+            meter,
+            text: [sadr.into(), ajuz.into()],
+            gold: [beats(gold_sadr)?, beats(gold_ajuz)?],
+            source: source.into(),
+            check: check.into(),
+        });
+    }
+    Ok(verses)
+}
+
+/// The naive baseline: one beat for each letter, `/` if a vowel or tanwin
+/// follows it and `0` otherwise. Letters are those of the kitaba spec's input
+/// alphabet; anything else is skipped.
+pub fn naive(text: &str) -> Vec<Beat> {
+    let mut out = Vec::new();
+    for c in text.chars() {
+        if matches!(c, 'ء'..='غ' | 'ف'..='ي' | 'ٱ') {
+            out.push(Beat::Sakin);
+        } else if matches!(c, '\u{64B}'..='\u{650}')
+            && let Some(last) = out.last_mut()
+        {
+            *last = Beat::Mutaharrik;
+        }
+    }
+    out
+}
+
+/// A hemistich as one system reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Read {
+    pub beats: Vec<Beat>,
+    /// The rule id of each beat, where the system keeps a trace.
+    pub rules: Option<Vec<&'static str>>,
+}
+
+/// Why a hemistich has no beats: the kitaba fault and the text it names.
+pub type Failure = (Fault, String);
+
+/// One hemistich through [`watad_kitaba::convert`] under the default choices.
+pub fn kitaba(text: &str) -> Result<Read, Failure> {
+    match watad_kitaba::convert(text, &[]) {
+        Ok(reading) => Ok(Read {
+            beats: reading.beats(),
+            rules: Some(
+                reading
+                    .steps
+                    .iter()
+                    .filter(|s| s.beat.is_some())
+                    .map(|s| s.rule.id())
+                    .collect(),
+            ),
+        }),
+        Err(e) => Err((e.fault, text.get(e.start..e.end).unwrap_or("").into())),
+    }
+}
+
+/// One step of an alignment of read beats against gold beats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    /// The beats agree.
+    Keep,
+    /// The beats differ.
+    Change,
+    /// A read beat the gold does not have.
+    Extra,
+    /// A gold beat the reading does not have.
+    Missing,
+}
+
+/// A shortest alignment of `read` against `gold` (Levenshtein). Where several
+/// are shortest, the walk back from the ends takes a pairing before an extra
+/// beat, and an extra beat before a missing one.
+pub fn align(read: &[Beat], gold: &[Beat]) -> Vec<Op> {
+    let (n, m) = (read.len(), gold.len());
+    // d[i][j]: the edits from read[..i] to gold[..j].
+    let mut d: Vec<Vec<usize>> = (0..=n).map(|i| (i..=i + m).collect()).collect();
+    for i in 1..=n {
+        for j in 1..=m {
+            let pair = d[i - 1][j - 1] + usize::from(read[i - 1] != gold[j - 1]);
+            d[i][j] = pair.min(d[i - 1][j] + 1).min(d[i][j - 1] + 1);
+        }
+    }
+    let (mut i, mut j) = (n, m);
+    let mut ops = Vec::new();
+    // Each step moves back by at least one beat, so n + m steps reach the
+    // start; the bound keeps a wrong step from running on.
+    for _ in 0..n + m {
+        if i == 0 && j == 0 {
+            break;
+        }
+        if i > 0 && j > 0 {
+            let differ = read[i - 1] != gold[j - 1];
+            if d[i][j] == d[i - 1][j - 1] + usize::from(differ) {
+                ops.push(if differ { Op::Change } else { Op::Keep });
+                i -= 1;
+                j -= 1;
+                continue;
+            }
+        }
+        if i > 0 && d[i][j] == d[i - 1][j] + 1 {
+            ops.push(Op::Extra);
+            i -= 1;
+        } else {
+            ops.push(Op::Missing);
+            j -= 1;
+        }
+    }
+    ops.reverse();
+    ops
+}
+
+/// The edits in an alignment.
+pub fn distance(ops: &[Op]) -> usize {
+    ops.iter().filter(|op| **op != Op::Keep).count()
+}
+
+/// The rule id of each changed or extra read beat, and `missing` for each
+/// missing gold beat. `rules` has one id for each read beat.
+pub fn blame(ops: &[Op], rules: &[&'static str]) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    let mut k = 0;
+    for op in ops {
+        match op {
+            Op::Missing => out.push("missing"),
+            Op::Keep => k += 1,
+            Op::Change | Op::Extra => {
+                out.push(rules.get(k).copied().unwrap_or("?"));
+                k += 1;
+            }
+        }
+    }
+    out
+}
+
+/// What recognition says of a verse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// A hemistich had no beats.
+    Error(Fault),
+    /// No profile fits.
+    None,
+    /// Exactly one meter fits.
+    Certified(MeterName),
+    /// Several meters fit, in profile order.
+    Ambiguous(Vec<MeterName>),
+}
+
+impl Outcome {
+    /// One line: `certified الطويل`, `ambiguous الرجز الكامل`, `none`, or
+    /// `error Unsupported`.
+    pub fn describe(&self) -> String {
+        match self {
+            Outcome::Error(fault) => format!("error {fault:?}"),
+            Outcome::None => "none".into(),
+            Outcome::Certified(m) => format!("certified {}", m.name_ar()),
+            Outcome::Ambiguous(ms) => {
+                let names: Vec<_> = ms.iter().map(|m| m.name_ar()).collect();
+                format!("ambiguous {}", names.join(" "))
+            }
+        }
+    }
+}
+
+/// The meters that fit a pair of hemistichs, over `profiles`, with no
+/// caller-supplied context.
+pub fn recognize(
+    profiles: &[MeterProfile],
+    sadr: &[Beat],
+    ajuz: &[Beat],
+) -> Result<Outcome, String> {
+    let scope = Scope {
+        context: 0,
+        initial: false,
+    };
+    let found = watad_matcher::recognize(profiles, scope, sadr, ajuz).map_err(|e| e.to_string())?;
+    let meters: Vec<_> = found
+        .iter()
+        .map(|m| profiles[m.profile].definition().meter)
+        .collect();
+    Ok(match meters[..] {
+        [] => Outcome::None,
+        [m] => Outcome::Certified(m),
+        _ => Outcome::Ambiguous(meters),
+    })
+}
+
+/// The ways a verse is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    Gold,
+    Kitaba,
+    Naive,
+}
+
+impl System {
+    /// In the order of the report's columns.
+    pub const ALL: [System; 3] = [System::Gold, System::Kitaba, System::Naive];
+
+    /// Hemistich `half` of `verse`.
+    pub fn read(self, verse: &Verse, half: usize) -> Result<Read, Failure> {
+        match self {
+            System::Gold => Ok(Read {
+                beats: verse.gold[half].clone(),
+                rules: None,
+            }),
+            System::Kitaba => kitaba(&verse.text[half]),
+            System::Naive => Ok(Read {
+                beats: naive(&verse.text[half]),
+                rules: None,
+            }),
+        }
+    }
+}
+
+/// The counts for one system. Rates are left to the reader of the summary.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Score {
+    pub hemistichs: usize,
+    /// Hemistichs with beats.
+    pub read: usize,
+    /// Hemistichs whose beats equal the gold.
+    pub exact: usize,
+    /// Edits from the read beats to the gold, over the hemistichs read.
+    pub edits: usize,
+    /// Gold beats of the hemistichs read.
+    pub gold_beats: usize,
+    pub verses: usize,
+    pub certified: usize,
+    /// Certified verses whose meter is the label.
+    pub certified_right: usize,
+    pub ambiguous: usize,
+    /// Ambiguous verses whose meters include the label.
+    pub ambiguous_with_label: usize,
+    pub none: usize,
+    pub error: usize,
+    /// Hemistichs without beats, by kitaba fault.
+    pub faults: BTreeMap<String, usize>,
+    /// Edits, by the rule id of the read beat, or `missing`.
+    pub rules: BTreeMap<String, usize>,
+}
+
+/// The most frequent label, first in the file on a tie, and how many verses
+/// carry it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Majority {
+    pub meter: String,
+    pub right: usize,
+}
+
+/// One verse's outcome under each system.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Row {
+    pub id: String,
+    pub label: String,
+    pub gold: String,
+    pub kitaba: String,
+    pub naive: String,
+}
+
+/// The machine-readable result of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Summary {
+    /// The gold file's name.
+    pub file: String,
+    pub verses: usize,
+    pub gold: Score,
+    pub kitaba: Score,
+    pub naive: Score,
+    pub majority: Option<Majority>,
+    pub rows: Vec<Row>,
+    /// Each kitaba hemistich that differs from the gold.
+    pub disagreements: Vec<String>,
+}
+
+fn beats(beats: &[Beat]) -> String {
+    beats.iter().map(|b| b.symbol()).collect()
+}
+
+/// The most frequent label, first in `verses` on a tie.
+pub fn majority(verses: &[Verse]) -> Option<Majority> {
+    let mut best: Option<(MeterName, usize)> = None;
+    for v in verses {
+        let count = verses.iter().filter(|w| w.meter == v.meter).count();
+        if best.is_none_or(|(_, n)| count > n) {
+            best = Some((v.meter, count));
+        }
+    }
+    best.map(|(m, right)| Majority {
+        meter: m.name_ar().into(),
+        right,
+    })
+}
+
+/// Scores one verse under `system`, adds it to `score`, and returns its
+/// outcome. Each kitaba hemistich that differs from the gold is added to
+/// `notes`.
+pub fn score_verse(
+    system: System,
+    verse: &Verse,
+    profiles: &[MeterProfile],
+    score: &mut Score,
+    notes: &mut Vec<String>,
+) -> Result<Outcome, String> {
+    score.verses += 1;
+    let reads = [system.read(verse, 0), system.read(verse, 1)];
+    for (half, read) in reads.iter().enumerate() {
+        score.hemistichs += 1;
+        let gold = &verse.gold[half];
+        let note = |what: String| format!("{} {}: {what}", verse.id, HALVES[half]);
+        match read {
+            Ok(read) => {
+                score.read += 1;
+                let ops = align(&read.beats, gold);
+                score.edits += distance(&ops);
+                score.gold_beats += gold.len();
+                if read.beats == *gold {
+                    score.exact += 1;
+                } else if system == System::Kitaba {
+                    notes.push(note(format!(
+                        "read {}, gold {}",
+                        beats(&read.beats),
+                        beats(gold)
+                    )));
+                }
+                if let Some(rules) = &read.rules {
+                    for rule in blame(&ops, rules) {
+                        *score.rules.entry(rule.into()).or_default() += 1;
+                    }
+                }
+            }
+            Err((f, at)) => {
+                *score.faults.entry(format!("{f:?}")).or_default() += 1;
+                notes.push(note(format!("{f:?} at «{at}»")));
+            }
+        }
+    }
+    let outcome = match &reads {
+        [Ok(sadr), Ok(ajuz)] => recognize(profiles, &sadr.beats, &ajuz.beats)?,
+        [Err((f, _)), _] | [_, Err((f, _))] => Outcome::Error(*f),
+    };
+    match &outcome {
+        Outcome::Error(_) => score.error += 1,
+        Outcome::None => score.none += 1,
+        Outcome::Certified(m) => {
+            score.certified += 1;
+            score.certified_right += usize::from(*m == verse.meter);
+        }
+        Outcome::Ambiguous(ms) => {
+            score.ambiguous += 1;
+            score.ambiguous_with_label += usize::from(ms.contains(&verse.meter));
+        }
+    }
+    Ok(outcome)
+}
+
+/// Scores every verse under every [`System`].
+pub fn evaluate(
+    file: &str,
+    verses: &[Verse],
+    profiles: &[MeterProfile],
+) -> Result<Summary, String> {
+    let mut scores = [Score::default(), Score::default(), Score::default()];
+    let mut rows = Vec::new();
+    let mut disagreements = Vec::new();
+    for verse in verses {
+        let mut outcomes = Vec::new();
+        for (system, score) in System::ALL.into_iter().zip(&mut scores) {
+            let outcome = score_verse(system, verse, profiles, score, &mut disagreements)?;
+            outcomes.push(outcome.describe());
+        }
+        let [gold, kitaba, naive] = <[String; 3]>::try_from(outcomes).expect("three systems");
+        rows.push(Row {
+            id: verse.id.clone(),
+            label: verse.meter.name_ar().into(),
+            gold,
+            kitaba,
+            naive,
+        });
+    }
+    let [gold, kitaba, naive] = scores;
+    Ok(Summary {
+        file: file.into(),
+        verses: verses.len(),
+        gold,
+        kitaba,
+        naive,
+        majority: majority(verses),
+        rows,
+        disagreements,
+    })
+}
+
+/// `a/b` and its percentage, or `a/0`.
+pub fn ratio(a: usize, b: usize) -> String {
+    if b == 0 {
+        return format!("{a}/0");
+    }
+    format!("{a}/{b} ({:.1}%)", 100.0 * a as f64 / b as f64)
+}
+
+/// A row of the report: its name, and its cell for one system.
+type Line = (&'static str, fn(&Score) -> String);
+
+/// The plain report.
+pub fn report(s: &Summary) -> String {
+    let mut out = String::new();
+    let systems = [&s.gold, &s.kitaba, &s.naive];
+    let _ = writeln!(
+        out,
+        "watad-eval · {} · {} verses · fully vocalized only: no split by diacritic density yet\n",
+        s.file, s.verses
+    );
+    let _ = writeln!(out, "{:<30}{:<20}{:<20}naive", "", "gold", "kitaba");
+    let lines: [Line; 9] = [
+        ("hemistichs read", |x| ratio(x.read, x.hemistichs)),
+        ("exact hemistich beats", |x| ratio(x.exact, x.hemistichs)),
+        ("beat edits / gold beats", |x| ratio(x.edits, x.gold_beats)),
+        ("certified", |x| ratio(x.certified, x.verses)),
+        ("ambiguous", |x| ratio(x.ambiguous, x.verses)),
+        ("none", |x| ratio(x.none, x.verses)),
+        ("error", |x| ratio(x.error, x.verses)),
+        ("meter right when certified", |x| {
+            ratio(x.certified_right, x.certified)
+        }),
+        ("label among ambiguous", |x| {
+            ratio(x.ambiguous_with_label, x.ambiguous)
+        }),
+    ];
+    for (name, f) in lines {
+        let _ = write!(out, "{name:<30}");
+        for (k, x) in systems.iter().enumerate() {
+            let cell = f(x);
+            if k < 2 {
+                let _ = write!(out, "{cell:<20}");
+            } else {
+                let _ = writeln!(out, "{cell}");
+            }
+        }
+    }
+    if let Some(m) = &s.majority {
+        let _ = writeln!(
+            out,
+            "\nmajority meter baseline ({}): {}",
+            m.meter,
+            ratio(m.right, s.verses)
+        );
+    }
+    let counts = |map: &BTreeMap<String, usize>| {
+        let parts: Vec<_> = map.iter().map(|(k, n)| format!("{k} {n}")).collect();
+        if parts.is_empty() {
+            "none".to_string()
+        } else {
+            parts.join(", ")
+        }
+    };
+    let _ = writeln!(
+        out,
+        "kitaba faults by hemistich: {}",
+        counts(&s.kitaba.faults)
+    );
+    let _ = writeln!(out, "kitaba edits by rule: {}", counts(&s.kitaba.rules));
+    let _ = writeln!(out, "\nkitaba disagreements:");
+    if s.disagreements.is_empty() {
+        let _ = writeln!(out, "  none");
+    }
+    for d in &s.disagreements {
+        let _ = writeln!(out, "  {d}");
+    }
+    let _ = writeln!(out, "\nverses (label: gold | kitaba | naive):");
+    for r in &s.rows {
+        let _ = writeln!(
+            out,
+            "  {} ({}): {} | {} | {}",
+            r.id, r.label, r.gold, r.kitaba, r.naive
+        );
+    }
+    out
+}
+
+/// The summary as pretty JSON, ending with a line break.
+pub fn json(s: &Summary) -> String {
+    let mut text = serde_json::to_string_pretty(s).expect("a summary serializes");
+    text.push('\n');
+    text
+}
+
+pub const USAGE: &str = "usage: watad-eval [--gold FILE] [--json FILE]";
+
+/// The command line: reads the gold file (the seed by default), writes the
+/// report to `out` and, with `--json`, the summary to a file.
+pub fn run(
+    args: impl IntoIterator<Item = String>,
+    out: &mut impl std::io::Write,
+) -> Result<(), String> {
+    let mut gold = SEED.to_string();
+    let mut json_path = None;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let value = args.next().ok_or(USAGE)?;
+        match arg.as_str() {
+            "--gold" => gold = value,
+            "--json" => json_path = Some(value),
+            _ => return Err(USAGE.into()),
+        }
+    }
+    let text = std::fs::read_to_string(&gold).map_err(|e| format!("{gold}: {e}"))?;
+    let profiles = profiles();
+    let verses = parse_gold(&text, &profiles).map_err(|e| format!("{gold}: {e}"))?;
+    let file = Path::new(&gold)
+        .file_name()
+        .map_or(gold.clone(), |f| f.to_string_lossy().into_owned());
+    let summary = evaluate(&file, &verses, &profiles)?;
+    out.write_all(report(&summary).as_bytes())
+        .map_err(|e| format!("cannot write the report: {e}"))?;
+    if let Some(path) = json_path {
+        std::fs::write(&path, json(&summary)).map_err(|e| format!("{path}: {e}"))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Beat::{Mutaharrik as M, Sakin as S};
+    use Op::{Change, Extra, Keep, Missing};
+
+    const HEADER: &str = "id\tmeter\tsadr\tajuz\tgold_sadr\tgold_ajuz\tsource\tcheck";
+    const SADR: &str = "قِفَا نَبْكِ مِنْ ذِكْرَى حَبِيبٍ وَمَنْزِلِ";
+    const AJUZ: &str = "بِسِقْطِ اللِّوَى بَيْنَ الدَّخُولِ فَحَوْمَلِ";
+    const GOLD: [&str; 2] = ["//0/0 //0/0/0 //0/0 //0//0", "//0/0 //0/0/0 //0/ //0//0"];
+
+    fn b(text: &str) -> Vec<Beat> {
+        watad_matcher::parse(text).unwrap()
+    }
+
+    fn row(id: &str, meter: &str, text: [&str; 2], gold: [&str; 2]) -> String {
+        [id, meter, text[0], text[1], gold[0], gold[1], "src", "chk"].join("\t")
+    }
+
+    fn gold(rows: &[String]) -> Result<Vec<Verse>, String> {
+        let text = format!("# note\n\n{HEADER}\n{}\n", rows.join("\n"));
+        parse_gold(&text, &profiles())
+    }
+
+    fn imru(id: &str, meter: &str, gold: [&str; 2]) -> Verse {
+        let rows = [row(id, meter, [SADR, AJUZ], gold)];
+        self::gold(&rows).unwrap().remove(0)
+    }
+
+    #[test]
+    fn the_sixteen_profiles_are_loaded() {
+        let names: Vec<_> = profiles()
+            .iter()
+            .map(|p| p.definition().meter.name_ar())
+            .collect();
+        assert_eq!(names.len(), 16);
+        assert_eq!(names[0], "الطويل");
+    }
+
+    #[test]
+    fn a_gold_file_is_read_with_its_comments_skipped() {
+        let verse = imru("v1", "الطويل", GOLD);
+        assert_eq!(
+            verse,
+            Verse {
+                id: "v1".into(),
+                meter: MeterName::Tawil,
+                text: [SADR.into(), AJUZ.into()],
+                gold: [b(GOLD[0]), b(GOLD[1])],
+                source: "src".into(),
+                check: "chk".into(),
+            }
+        );
+        let two = [
+            row("a", "الطويل", ["x", "y"], ["/0", "0"]),
+            row("b", "الهزج", ["x", "y"], ["/", "/"]),
+        ];
+        assert_eq!(gold(&two).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_bad_gold_file_names_its_line() {
+        let p = profiles();
+        assert_eq!(parse_gold("# only\n\n", &p), Err("no header row".into()));
+        let header = parse_gold("id\tmeter\n", &p).unwrap_err();
+        assert!(
+            header.starts_with("line 1: the header must be id meter sadr"),
+            "{header}"
+        );
+        let short = format!("{HEADER}\na\tالطويل\n");
+        assert_eq!(
+            parse_gold(&short, &p),
+            Err("line 2: 2 fields, not 8".into())
+        );
+        let ok = row("a", "الطويل", ["x", "y"], ["/", "/"]);
+        let cases = [
+            (
+                row("", "الطويل", ["x", "y"], ["/", "/"]),
+                "the id \"\" is empty or repeated",
+            ),
+            (
+                row("b", "المستطيل", ["x", "y"], ["/", "/"]),
+                "no profile for the meter \"المستطيل\"",
+            ),
+            (
+                row("b", "الطويل", ["x", "y"], ["/", "/x"]),
+                "'x' is not a beat",
+            ),
+            (ok.clone(), "the id \"a\" is empty or repeated"),
+        ];
+        for (bad, message) in cases {
+            let rows = [ok.clone(), bad];
+            assert_eq!(gold(&rows), Err(format!("line 5: {message}")));
+        }
+    }
+
+    #[test]
+    fn the_naive_baseline_moves_only_a_letter_with_a_vowel() {
+        // ٱ and the article, the long vowel, sukun, shadda and tanwin: every
+        // letter is one beat.
+        assert_eq!(naive("ٱلْكِتَابُ"), [S, S, M, M, S, M]);
+        assert_eq!(naive("رَبٌّ مِنًى"), [M, M, M, M, S]);
+        assert_eq!(naive("بِكُمْ"), b("//0"));
+        assert_eq!(naive("ـَ x قَ"), [M]);
+        assert_eq!(naive("غف"), [S, S]);
+    }
+
+    #[test]
+    fn kitaba_keeps_the_rule_of_each_beat_or_names_the_fault() {
+        let read = kitaba("بِكُمْ").unwrap();
+        assert_eq!(read.beats, b("//0"));
+        assert_eq!(read.rules, Some(vec!["K01", "K01", "K02"]));
+        let read = kitaba("قَالَ").unwrap();
+        assert_eq!(read.rules, Some(vec!["K01", "K05", "K01", "K17"]));
+        let read = kitaba("كِتَابًا").unwrap();
+        assert_eq!(read.rules, Some(vec!["K01", "K01", "K05", "K01", "K04"]));
+        assert_eq!(kitaba("هَذَا"), Err((Fault::Unsupported, "هَذَا".into())));
+        assert_eq!(kitaba("قَ1"), Err((Fault::Unknown, "1".into())));
+    }
+
+    #[test]
+    fn an_alignment_is_shortest_and_prefers_pairs() {
+        assert_eq!(align(&b("/0/"), &b("/0/")), [Keep, Keep, Keep]);
+        assert_eq!(align(&b("/0/"), &b("/00")), [Keep, Keep, Change]);
+        assert_eq!(align(&b("/0/0"), &b("/0")), [Extra, Extra, Keep, Keep]);
+        assert_eq!(align(&b("/0"), &b("/0/0")), [Missing, Missing, Keep, Keep]);
+        assert_eq!(align(&b("//0"), &b("/0")), [Extra, Keep, Keep]);
+        assert_eq!(align(&b("0"), &b("/")), [Change]);
+        assert_eq!(align(&[], &b("/")), [Missing]);
+        assert_eq!(align(&b("0"), &[]), [Extra]);
+        assert_eq!(align(&[], &[]), []);
+        // From the ends back: a pair before an extra beat, and an extra
+        // before a missing one.
+        assert_eq!(align(&b("0/"), &b("/0")), [Change, Change]);
+        let shifted = [Missing, Keep, Keep, Keep, Keep, Extra];
+        assert_eq!(align(&b("/0/0/"), &b("0/0/0")), shifted);
+        assert_eq!(align(&b("0/0/0"), &b("/0/0/")), shifted);
+        assert_eq!(distance(&[Keep, Change, Extra, Missing, Keep]), 3);
+        assert_eq!(distance(&[]), 0);
+    }
+
+    #[test]
+    fn an_edit_is_blamed_on_the_rule_of_its_read_beat() {
+        let rules = ["K01", "K02", "K03", "K04"];
+        let ops = [Keep, Change, Missing, Extra, Keep];
+        assert_eq!(blame(&ops, &rules), ["K02", "missing", "K03"]);
+        assert_eq!(blame(&[Extra, Extra], &["K09"]), ["K09", "?"]);
+        assert!(blame(&[Keep, Keep], &rules).is_empty());
+    }
+
+    #[test]
+    fn an_outcome_describes_itself_in_one_line() {
+        assert_eq!(Outcome::Error(Fault::Marks).describe(), "error Marks");
+        assert_eq!(Outcome::None.describe(), "none");
+        assert_eq!(
+            Outcome::Certified(MeterName::Tawil).describe(),
+            "certified الطويل"
+        );
+        let both = Outcome::Ambiguous(vec![MeterName::Kamil, MeterName::Rajaz]);
+        assert_eq!(both.describe(), "ambiguous الكامل الرجز");
+    }
+
+    #[test]
+    fn recognition_is_certified_ambiguous_or_none() {
+        let p = profiles();
+        let tawil = recognize(&p, &b(GOLD[0]), &b(GOLD[1])).unwrap();
+        assert_eq!(tawil, Outcome::Certified(MeterName::Tawil));
+        let rajaz = b("/0/0//0 /0/0//0 /0/0//0");
+        let both = recognize(&p, &rajaz, &rajaz).unwrap();
+        assert_eq!(
+            both,
+            Outcome::Ambiguous(vec![MeterName::Kamil, MeterName::Rajaz])
+        );
+        assert_eq!(recognize(&p, &b("/"), &b("/")).unwrap(), Outcome::None);
+    }
+
+    #[test]
+    fn majority_takes_the_most_frequent_label_and_the_first_on_a_tie() {
+        let rows = [
+            row("a", "الهزج", ["x", "y"], ["/", "/"]),
+            row("b", "الطويل", ["x", "y"], ["/", "/"]),
+            row("c", "الطويل", ["x", "y"], ["/", "/"]),
+            row("d", "الهزج", ["x", "y"], ["/", "/"]),
+            row("e", "الرجز", ["x", "y"], ["/", "/"]),
+        ];
+        let verses = gold(&rows).unwrap();
+        let hazaj = Some(Majority {
+            meter: "الهزج".into(),
+            right: 2,
+        });
+        assert_eq!(majority(&verses), hazaj);
+        let tawil = Some(Majority {
+            meter: "الطويل".into(),
+            right: 2,
+        });
+        assert_eq!(majority(&verses[1..]), tawil);
+        assert_eq!(majority(&verses[4..]).unwrap().right, 1);
+        assert_eq!(majority(&[]), None);
+    }
+
+    #[test]
+    fn a_verse_read_right_is_counted_once_in_each_column() {
+        let p = profiles();
+        let verse = imru("v", "الطويل", GOLD);
+        let mut score = Score::default();
+        let mut notes = Vec::new();
+        let outcome = score_verse(System::Kitaba, &verse, &p, &mut score, &mut notes).unwrap();
+        assert_eq!(outcome, Outcome::Certified(MeterName::Tawil));
+        assert_eq!(
+            score,
+            Score {
+                hemistichs: 2,
+                read: 2,
+                exact: 2,
+                edits: 0,
+                gold_beats: 45,
+                verses: 1,
+                certified: 1,
+                certified_right: 1,
+                ..Score::default()
+            }
+        );
+        assert!(notes.is_empty());
+        // The same beats under another label: certified, not right.
+        let wrong = imru("w", "الهزج", GOLD);
+        score_verse(System::Gold, &wrong, &p, &mut score, &mut notes).unwrap();
+        assert_eq!(
+            (score.verses, score.certified, score.certified_right),
+            (2, 2, 1)
+        );
+    }
+
+    #[test]
+    fn a_wrong_reading_is_counted_blamed_and_noted_for_kitaba_only() {
+        let p = profiles();
+        // Gold with a beat of the عجز left out: the reading has one beat
+        // more, the مَ of فَحَوْمَلِ, which K01 read.
+        let verse = imru("v", "الطويل", [GOLD[0], "//0/0 //0/0/0 //0/ //0/0"]);
+        let mut score = Score::default();
+        let mut notes = Vec::new();
+        let outcome = score_verse(System::Kitaba, &verse, &p, &mut score, &mut notes).unwrap();
+        assert_eq!(outcome, Outcome::Certified(MeterName::Tawil));
+        assert_eq!((score.read, score.exact, score.edits), (2, 1, 1));
+        assert_eq!(score.gold_beats, 44);
+        let rules: Vec<_> = score.rules.into_iter().collect();
+        assert_eq!(rules, [("K01".to_string(), 1)]);
+        assert_eq!(
+            notes,
+            ["v عجز: read //0/0//0/0/0//0///0//0, gold //0/0//0/0/0//0///0/0"]
+        );
+        let mut naive_score = Score::default();
+        let mut naive_notes = Vec::new();
+        score_verse(
+            System::Naive,
+            &verse,
+            &p,
+            &mut naive_score,
+            &mut naive_notes,
+        )
+        .unwrap();
+        assert!(naive_notes.is_empty());
+        assert!(naive_score.rules.is_empty());
+        assert_eq!(naive_score.exact, 0);
+    }
+
+    #[test]
+    fn a_hemistich_without_beats_makes_the_verse_an_error() {
+        let p = profiles();
+        for (text, half) in [(["هَذَا", "قَالَ"], "صدر"), (["قَالَ", "هَذَا"], "عجز")]
+        {
+            let rows = [row("v", "الطويل", text, ["/0/0", "/0/0"])];
+            let verse = gold(&rows).unwrap().remove(0);
+            let mut score = Score::default();
+            let mut notes = Vec::new();
+            let outcome = score_verse(System::Kitaba, &verse, &p, &mut score, &mut notes).unwrap();
+            assert_eq!(outcome, Outcome::Error(Fault::Unsupported));
+            assert_eq!(
+                (score.read, score.error, score.none, score.verses),
+                (1, 1, 0, 1)
+            );
+            assert_eq!(score.faults.get("Unsupported"), Some(&1));
+            assert_eq!(notes, [format!("v {half}: Unsupported at «هَذَا»")]);
+        }
+    }
+
+    #[test]
+    fn an_ambiguous_verse_records_whether_the_label_is_among_its_meters() {
+        let p = profiles();
+        let line = "/0/0//0 /0/0//0 /0/0//0";
+        let rows = [
+            row("a", "الرجز", ["x", "y"], [line, line]),
+            row("b", "الطويل", ["x", "y"], [line, line]),
+            row("c", "الطويل", ["x", "y"], ["/", "/"]),
+        ];
+        let summary = evaluate("f.tsv", &gold(&rows).unwrap(), &p).unwrap();
+        let g = &summary.gold;
+        assert_eq!(
+            (g.ambiguous, g.ambiguous_with_label, g.none, g.certified),
+            (2, 1, 1, 0)
+        );
+        assert_eq!(summary.file, "f.tsv");
+        assert_eq!(summary.verses, 3);
+        assert_eq!(summary.rows[0].gold, "ambiguous الكامل الرجز");
+        assert_eq!(summary.rows[1].label, "الطويل");
+        assert_eq!(summary.rows[2].id, "c");
+        assert_eq!(summary.rows[2].kitaba, "error Unknown");
+        assert_eq!(summary.rows[2].naive, "none");
+    }
+
+    #[test]
+    fn a_ratio_is_given_with_its_percentage() {
+        assert_eq!(ratio(1, 4), "1/4 (25.0%)");
+        assert_eq!(ratio(2, 3), "2/3 (66.7%)");
+        assert_eq!(ratio(3, 0), "3/0");
+    }
+
+    #[test]
+    fn the_report_and_the_json_say_the_same() {
+        let p = profiles();
+        let rows = [
+            row("imru", "الطويل", [SADR, AJUZ], GOLD),
+            row("x", "الهزج", ["هَذَا", "قَالَ"], ["/", "/"]),
+        ];
+        let summary = evaluate("seed.tsv", &gold(&rows).unwrap(), &p).unwrap();
+        let expected = "\
+watad-eval · seed.tsv · 2 verses · fully vocalized only: no split by diacritic density yet
+
+                              gold                kitaba              naive
+hemistichs read               4/4 (100.0%)        3/4 (75.0%)         4/4 (100.0%)
+exact hemistich beats         4/4 (100.0%)        2/4 (50.0%)         0/4 (0.0%)
+beat edits / gold beats       0/47 (0.0%)         3/46 (6.5%)         9/47 (19.1%)
+certified                     1/2 (50.0%)         1/2 (50.0%)         0/2 (0.0%)
+ambiguous                     0/2 (0.0%)          0/2 (0.0%)          0/2 (0.0%)
+none                          1/2 (50.0%)         0/2 (0.0%)          2/2 (100.0%)
+error                         0/2 (0.0%)          1/2 (50.0%)         0/2 (0.0%)
+meter right when certified    1/1 (100.0%)        1/1 (100.0%)        0/0
+label among ambiguous         0/0                 0/0                 0/0
+
+majority meter baseline (الطويل): 1/2 (50.0%)
+kitaba faults by hemistich: Unsupported 1
+kitaba edits by rule: K01 1, K05 1, K17 1
+
+kitaba disagreements:
+  x صدر: Unsupported at «هَذَا»
+  x عجز: read /0/0, gold /
+
+verses (label: gold | kitaba | naive):
+  imru (الطويل): certified الطويل | certified الطويل | none
+  x (الهزج): none | error Unsupported | none
+";
+        assert_eq!(report(&summary), expected);
+        let json = json(&summary);
+        assert!(json.ends_with("}\n"));
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["kitaba"]["edits"], 3);
+        assert_eq!(value["kitaba"]["faults"]["Unsupported"], 1);
+        assert_eq!(value["majority"]["meter"], "الطويل");
+        assert_eq!(value["rows"][1]["kitaba"], "error Unsupported");
+        assert_eq!(value["disagreements"][1], "x عجز: read /0/0, gold /");
+    }
+
+    #[test]
+    fn a_report_with_nothing_to_list_says_none() {
+        let p = profiles();
+        let rows = [row("imru", "الطويل", [SADR, AJUZ], GOLD)];
+        let summary = evaluate("s", &gold(&rows).unwrap(), &p).unwrap();
+        let text = report(&summary);
+        assert!(text.contains("kitaba faults by hemistich: none\nkitaba edits by rule: none\n\nkitaba disagreements:\n  none\n"), "{text}");
+        let empty = evaluate("s", &[], &p).unwrap();
+        assert!(!report(&empty).contains("majority"));
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("watad-eval-{}-{name}", std::process::id()))
+    }
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_command_line_reads_a_gold_file_and_writes_the_summary() {
+        let file = temp("gold.tsv");
+        let out = temp("out.json");
+        let rows = [row("imru", "الطويل", [SADR, AJUZ], GOLD)];
+        std::fs::write(&file, format!("{HEADER}\n{}\n", rows[0])).unwrap();
+        let (file_s, out_s) = (file.to_str().unwrap(), out.to_str().unwrap());
+        let mut report = Vec::new();
+        run(args(&["--gold", file_s, "--json", out_s]), &mut report).unwrap();
+        let report = String::from_utf8(report).unwrap();
+        let name = file.file_name().unwrap().to_str().unwrap();
+        assert!(
+            report.starts_with(&format!("watad-eval · {name} · 1 verses")),
+            "{report}"
+        );
+        let summary = evaluate(name, &gold(&rows).unwrap(), &profiles()).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), json(&summary));
+        // Without --json no file is written.
+        std::fs::remove_file(&out).unwrap();
+        run(args(&["--gold", file_s]), &mut Vec::new()).unwrap();
+        assert!(!out.exists());
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn the_command_line_refuses_what_it_cannot_do() {
+        let mut out = Vec::new();
+        assert_eq!(run(args(&["--gold"]), &mut out), Err(USAGE.into()));
+        assert_eq!(run(args(&["--other", "x"]), &mut out), Err(USAGE.into()));
+        let missing = temp("missing.tsv");
+        let missing = missing.to_str().unwrap();
+        let error = run(args(&["--gold", missing]), &mut out).unwrap_err();
+        assert!(error.starts_with(&format!("{missing}: ")), "{error}");
+        let bad = temp("bad.tsv");
+        std::fs::write(&bad, "id\n").unwrap();
+        let bad = bad.to_str().unwrap();
+        let error = run(args(&["--gold", bad]), &mut out).unwrap_err();
+        assert!(
+            error.starts_with(&format!("{bad}: line 1: the header")),
+            "{error}"
+        );
+        assert!(out.is_empty());
+        std::fs::remove_file(bad).unwrap();
+        // The seed by default; the report is written before the summary fails.
+        let error = run(args(&["--json", "/nonexistent-dir/x.json"]), &mut out).unwrap_err();
+        assert!(error.starts_with("/nonexistent-dir/x.json: "), "{error}");
+        let report = String::from_utf8(out).unwrap();
+        assert!(
+            report.starts_with("watad-eval · seed-v1.tsv · 27 verses"),
+            "{report}"
+        );
+    }
+}
