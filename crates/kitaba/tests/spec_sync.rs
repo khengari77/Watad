@@ -106,7 +106,7 @@ fn every_vector_reads_as_the_table_says() {
 #[test]
 fn every_error_is_the_fault_the_table_says_where_it_says() {
     let errors = rows("E");
-    assert_eq!(errors.len(), 52);
+    assert_eq!(errors.len(), 59);
     for row in errors {
         let error = convert(row[1], &[]).expect_err(row[0]);
         assert_eq!(format!("{:?}", error.fault), row[2], "{row:?}");
@@ -136,7 +136,12 @@ fn every_refused_word_is_refused_whole_alone_and_behind_a_clitic() {
         })
     };
     for (word, kind) in table {
-        for text in [word.to_string(), format!("و{word}"), format!("فب{word}")] {
+        let mut texts = vec![word.to_string(), format!("و{word}"), format!("فب{word}")];
+        // Behind لِ an ال word loses its ا: لِلرَّحْمَنِ.
+        if let Some(article) = word.strip_prefix('ا') {
+            texts.extend([format!("ل{article}"), format!("ول{article}")]);
+        }
+        for text in texts {
             assert_eq!(convert(&text, &[]), whole(&text), "{text}");
         }
         // With a dagger alif on its first letter, a Short word is let through
@@ -149,8 +154,11 @@ fn every_refused_word_is_refused_whole_alone_and_behind_a_clitic() {
             "{marked}"
         );
     }
-    // Only the six clitic letters are taken off the front.
-    assert_ne!(convert("تهذا", &[]), whole("تهذا"));
+    // Only the six clitic letters are taken off the front, and only a ل
+    // takes the ا of the article with it.
+    for text in ["تهذا", "لرحمن", "ولرحمن"] {
+        assert_ne!(convert(text, &[]), whole(text), "{text}");
+    }
     // The word is refused where it stands, not the hemistich.
     let second = "قَالَ هَذَا";
     let start = second.find('ه').unwrap();

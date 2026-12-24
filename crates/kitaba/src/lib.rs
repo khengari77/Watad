@@ -28,7 +28,8 @@ pub enum Rule {
     Shadda,
     /// Tanwin is read as a ساكن nun.
     Tanwin,
-    /// An unmarked ا, ى, و or ي after a متحرك letter is ساكن.
+    /// An unmarked ا or ى after a متحرك letter, and an unmarked و or ي after a
+    /// letter with a written vowel, is ساكن.
     Madd,
     /// A letter whose vowel the spelling implies: إ, the letter before an ا or
     /// ى, and a letter that carries only the dagger alif.
@@ -222,6 +223,7 @@ pub fn convert(text: &str, choices: &[u8]) -> Result<Reading, Error> {
         choices,
         prev: Prev::Open,
         out: Reading::default(),
+        places: Vec::new(),
     };
     for i in 0..letters.len() {
         if i > 0 && letters[i - 1].word != letters[i].word {
@@ -230,7 +232,7 @@ pub fn convert(text: &str, choices: &[u8]) -> Result<Reading, Error> {
         pass.letter(i)?;
     }
     pass.end()?;
-    meeting(&pass.out)?;
+    meeting(&pass.out, &pass.places)?;
     if choices.len() > pass.out.sites.len() {
         return Err(Error {
             fault: Fault::Choices,
@@ -385,7 +387,8 @@ fn letters(text: &str) -> Result<Vec<Letter>, Error> {
 
 /// Words read with an ا that their spelling leaves out, by their letters.
 /// Each is refused, alone or behind أ و ف ب ك ل, unless a dagger alif is
-/// written in it. The list is not complete.
+/// written in it. A word that opens with the article is also refused behind
+/// ل without its ا (للرحمن). The list is not complete.
 pub const SHORT: [&str; 34] = [
     "هذا",
     "هذه",
@@ -448,9 +451,12 @@ fn refuse(letters: &[Letter]) -> Result<(), Error> {
             .iter()
             .map(|l| if l.base == WASLA { 'ا' } else { l.base })
             .collect();
+        let refused = |rest: &str| ODD.contains(&rest) || (SHORT.contains(&rest) && !dagger);
         let mut rest = bases.as_str();
+        // Behind لِ the article loses its ا: لِلرَّحْمَنِ.
+        let mut lam = false;
         loop {
-            if ODD.contains(&rest) || (SHORT.contains(&rest) && !dagger) {
+            if refused(rest) || (lam && refused(&format!("ا{rest}"))) {
                 return Err(Error {
                     fault: Fault::Unsupported,
                     start: word[0].start,
@@ -458,7 +464,10 @@ fn refuse(letters: &[Letter]) -> Result<(), Error> {
                 });
             }
             match rest.chars().next() {
-                Some(c) if clitic(c) => rest = &rest[c.len_utf8()..],
+                Some(c) if clitic(c) => {
+                    rest = &rest[c.len_utf8()..];
+                    lam = c == 'ل';
+                }
                 _ => break,
             }
         }
@@ -466,22 +475,39 @@ fn refuse(letters: &[Letter]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Two ساكن letters meet only where a doubled letter follows a long vowel
-/// (دابّة) and at the end of the hemistich. Anywhere else the text was not
-/// vocalized as the rules expect, and the second letter is refused.
-fn meeting(reading: &Reading) -> Result<(), Error> {
-    let read: Vec<_> = reading.steps.iter().filter(|s| s.beat.is_some()).collect();
+/// Two ساكن letters meet only where a doubled letter follows a long vowel of
+/// its own word (دابّة) and at the end of the hemistich. Anywhere else the
+/// text was not vocalized as the rules expect (مِنْ رَّبِّ, غَفُورٌ رَّحِيمٌ),
+/// and the second letter is refused. `places` has one entry for each step.
+fn meeting(reading: &Reading, places: &[Place]) -> Result<(), Error> {
+    let read: Vec<_> = reading
+        .steps
+        .iter()
+        .zip(places)
+        .filter(|(s, _)| s.beat.is_some())
+        .collect();
     for (i, pair) in read.windows(2).enumerate() {
-        let still = pair.iter().all(|s| s.beat == Some(Beat::Sakin));
-        if still && pair[1].rule != Rule::Shadda && i + 2 < read.len() {
+        let [(_, before), (step, place)] = [pair[0], pair[1]];
+        let still = pair.iter().all(|(s, _)| s.beat == Some(Beat::Sakin));
+        let doubled = step.rule == Rule::Shadda && before.long && before.word == place.word;
+        if still && !doubled && i + 2 < read.len() {
             return Err(Error {
                 fault: Fault::Unsupported,
-                start: pair[1].start,
-                end: pair[1].end,
+                start: step.start,
+                end: step.end,
             });
         }
     }
     Ok(())
+}
+
+/// Where a step stands, for [`meeting`].
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    /// The word of its letter.
+    word: usize,
+    /// A ساكن long vowel: an ا or ى, a و after a damma, or a ي after a kasra.
+    long: bool,
 }
 
 /// What the letter before did, within the same word.
@@ -507,6 +533,8 @@ struct Pass<'a> {
     choices: &'a [u8],
     prev: Prev,
     out: Reading,
+    /// One for each step of `out`.
+    places: Vec<Place>,
 }
 
 /// Letters that can be joined to the front of a word: أ و ف ب ك ل.
@@ -522,6 +550,10 @@ impl Pass<'_> {
             start: l.start,
             end: l.end,
             beat,
+        });
+        self.places.push(Place {
+            word: l.word,
+            long: false,
         });
     }
 
@@ -555,6 +587,9 @@ impl Pass<'_> {
     fn still(&mut self, i: usize, rule: Rule, long: bool) {
         if !self.joins(i) {
             self.push(i, rule, Some(Beat::Sakin));
+            if let Some(place) = self.places.last_mut() {
+                place.long = long;
+            }
         } else if long {
             self.push(i, Rule::Shortened, None);
         } else {
@@ -690,7 +725,7 @@ impl Pass<'_> {
             self.choose(i, Choice::Wasl)? == 0
         } else {
             match next.mark {
-                Mark::Sukun => i + 2 < self.letters.len(),
+                Mark::Sukun => self.next(i + 1).is_some(),
                 Mark::None => {
                     let moves = next.dagger || self.next(i + 1).is_some_and(|l| l.alif());
                     next.base == 'ل' && !moves
