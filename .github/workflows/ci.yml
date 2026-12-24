@@ -80,7 +80,10 @@ jobs:
           git diff --text --no-ext-diff --no-textconv "origin/$BASE_REF...HEAD" -- '*.rs' > "$RUNNER_TEMP/pr.diff"
           git diff --name-only "origin/$BASE_REF...HEAD" -- '*.rs' > "$RUNNER_TEMP/changed"
           # cargo-mutants never mutates a crate's tests, examples or benches.
-          if ! grep -qvE '^((crates|tools)/[^/]+/)?(tests|examples|benches)/' "$RUNNER_TEMP/changed"; then
+          # grep exits 1 when nothing is left; any other failure ends the step.
+          grep -vE '^((crates|tools)/[^/]+/)?(tests|examples|benches)/' "$RUNNER_TEMP/changed" \
+            > "$RUNNER_TEMP/mutable" || [ $? -eq 1 ]
+          if [ ! -s "$RUNNER_TEMP/mutable" ]; then
             echo "No mutable Rust changes."
             exit 0
           fi
