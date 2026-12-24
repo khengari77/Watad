@@ -59,5 +59,6 @@ replayed against expected authority and input. See the [API guide](API.md).
 Verus checks the annotated production relations and algorithms listed in
 [verification](../formal/README.md). Compile-time assertions and independent
 tests additionally check source tables and integration. Historical names,
-permissions and interpretation remain source data. APIs for Arabic spelling
-conversion and rhyme-letter inference are not provided.
+permissions and interpretation remain source data. Arabic spelling conversion
+is in `watad-kitaba`, outside the checked core, and covers fully vocalized text
+only. Rhyme-letter inference is not provided.

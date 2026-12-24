@@ -360,6 +360,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "watad-kitaba"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "watad-lugha",
+ "watad-matcher",
+ "watad-types",
+]
+
+[[package]]
 name = "watad-lugha"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,14 @@
+[package]
+name = "watad-kitaba"
+description = "الكتابة العروضية: the prosodic letters of fully vocalized Arabic text, with a replayable trace."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+watad-types = { path = "../types" }
+
+[dev-dependencies]
+proptest = { version = "1.11", default-features = false, features = ["std"] }
+watad-lugha = { path = "../lugha" }
+watad-matcher = { path = "../matcher" }
