@@ -38,8 +38,10 @@
 //! In those crates a condition could give cargo code that Verus never sees,
 //! so `cfg`, `cfg_attr` and `verus_keep_ghost` may appear only in the forms
 //! [`FORMS`], [`GHOST`] and [`IMPORT`] spell out. Every other use fails, in
-//! any position, also as `cfg!` and in a macro body. [`GHOST`] holds only at
-//! module level, on `use vstd::prelude::*;`, a `struct` or an `enum`.
+//! any position, also as `cfg!` and in a macro body. [`GHOST`] and [`IMPORT`]
+//! hold only as outer attributes (`#[..]`): an inner one (`#![..]`) covers its
+//! whole module. [`GHOST`] holds only at module level, on
+//! `use vstd::prelude::*;`, a `struct` or an `enum`.
 //!
 //! These rules read tokens and syntax. They do not resolve names or expand
 //! macros, so they catch mistakes and the direct ways around the two tools;
@@ -132,8 +134,8 @@ const FORMS: [&str; 5] = [
     "cfg_attr ( verus_keep_ghost , verifier : : rlimit ( # ) )",
 ];
 
-/// Allowed at module level (the top of a file, or of a `mod` or `verus!`
-/// body there) on [`PRELUDE`] and on an item that opens with one of
+/// Allowed as an outer attribute at module level (the top of a file, or of a
+/// `mod` or `verus!` body there) on [`PRELUDE`] and on an item that opens with one of
 /// [`GHOST_ITEMS`]: a type that only Verus sees. In a fn body a block-scope
 /// item would shadow the module-level name shipped code calls, and any other
 /// import could bring in a trait whose method wins over the one cargo calls.
@@ -141,7 +143,7 @@ const GHOST: &str = "cfg ( verus_keep_ghost )";
 const GHOST_ITEMS: [&str; 2] = ["struct", "enum"];
 const PRELUDE: &str = "use vstd : : prelude : : * ;";
 
-/// Allowed on [`VERUS_IMPORT`] alone: Verus has `verus!` built in, so only
+/// Allowed as an outer attribute on [`VERUS_IMPORT`] alone: Verus has `verus!` built in, so only
 /// cargo needs the import.
 const IMPORT: &str = "cfg ( not ( verus_keep_ghost ) )";
 const VERUS_IMPORT: &str = "use verus_builtin_macros : : verus ;";
@@ -259,25 +261,28 @@ fn keyword(mut tokens: &[TokenTree]) -> Option<String> {
     }
 }
 
-/// True if `before` ends where an attribute's brackets start: `#` or `# !`.
-fn opens_attribute(before: &[TokenTree]) -> bool {
-    let before = match before {
-        [rest @ .., TokenTree::Punct(bang)] if bang.as_char() == '!' => rest,
-        _ => before,
+/// If `before` ends where an attribute's brackets start, whether the
+/// attribute is inner: `Some(false)` after `#`, `Some(true)` after `# !`.
+fn opens_attribute(before: &[TokenTree]) -> Option<bool> {
+    let (before, inner) = match before {
+        [rest @ .., TokenTree::Punct(bang)] if bang.as_char() == '!' => (rest, true),
+        _ => (before, false),
     };
-    matches!(before.last(), Some(TokenTree::Punct(p)) if p.as_char() == '#')
+    matches!(before.last(), Some(TokenTree::Punct(p)) if p.as_char() == '#').then_some(inner)
 }
 
 /// True if `attr`, the bracketed part of an attribute, is a condition a
 /// proved crate may put before `after`. `module` is true at module level.
-fn permitted(attr: &Group, after: &[TokenTree], module: bool) -> bool {
+/// An inner attribute covers the whole enclosing module, not the item after
+/// it, so it may only be one of [`FORMS`].
+fn permitted(attr: &Group, after: &[TokenTree], module: bool, inner: bool) -> bool {
     let form = spelled(attr.stream());
     let import = spelled(after.iter().take(6).cloned());
     let ghost = spelled(after.iter().take(9).cloned()) == PRELUDE
         || keyword(after).is_some_and(|k| GHOST_ITEMS.iter().any(|g| k == *g));
     FORMS.iter().any(|f| form == *f)
-        || (module && form == GHOST && ghost)
-        || (form == IMPORT && import == VERUS_IMPORT)
+        || (!inner && module && form == GHOST && ghost)
+        || (!inner && form == IMPORT && import == VERUS_IMPORT)
 }
 
 /// True if the group after `before` is a module body: `mod x { .. }` or
@@ -300,7 +305,7 @@ fn conditions(tokens: TokenStream, module: bool, found: &mut Vec<Finding>) {
             TokenTree::Group(g)
                 if g.delimiter() == Delimiter::Bracket
                     && opens_attribute(&tokens[..i])
-                    && permitted(g, &tokens[i + 1..], module) => {}
+                        .is_some_and(|inner| permitted(g, &tokens[i + 1..], module, inner)) => {}
             TokenTree::Group(g) => {
                 let inner = module && module_body(&tokens[..i]);
                 conditions(g.stream(), inner, found);
@@ -1050,8 +1055,12 @@ proof fn p() {}
 }
 #[cfg(test)]
 mod tests { use super::*; }
+mod tested { #![cfg(test)] }
 ";
         assert_eq!(proved(listed), []);
+        // An inner attribute covers its whole module, not the item after it.
+        let hidden = "#![cfg(not(verus_keep_ghost))]\nuse verus_builtin_macros::verus;";
+        assert_eq!(proved(hidden), [(1, CONDITION), (1, CONDITION)]);
         let other = "\
 #[cfg(not(verus_keep_ghost))] pub fn shipped() -> u8 { 0 }
 #[cfg(not(verus_keep_ghost))] use other::verus;
@@ -1076,7 +1085,7 @@ verus! {
 pub fn g() -> (r: bool) ensures r { cfg!(verus_keep_ghost) }
 pub fn k() -> (r: u8) ensures r == 1 { let x: u8 = 2; #[cfg(verus_keep_ghost)] let x: u8 = 1; x }
 }
-pub fn m() { keep!(#[cfg(verus_keep_ghost)] ![x] struct S;); }
+verus! { #[cfg(verus_keep_ghost)] ![x] struct S; }
 use verus_builtin_macros::verus;
 #[cfg(not(verus_keep_ghost))] pub fn after_the_import() {}
 pub fn clean() -> u8 { 1 }
@@ -1093,19 +1102,22 @@ pub fn d() -> (r: u8) ensures r == 1 { #[cfg(verus_keep_ghost)] use crate::fake:
 }
 pub fn e() { verus! { #[cfg(verus_keep_ghost)] struct V; } }
 impl S { #[cfg(verus_keep_ghost)] fn i() {} }
+mod m { #![cfg(verus_keep_ghost)] struct S; }
+mod n { #![cfg(not(verus_keep_ghost))] use verus_builtin_macros::verus; }
+verus! { #(cfg(verus_keep_ghost)) struct S; }
 ";
         let found = proved(other);
         let count = |line| found.iter().filter(|f| **f == (line, CONDITION)).count();
-        let counts: Vec<_> = (1..=41).map(count).collect();
+        let counts: Vec<_> = (1..=44).map(count).collect();
         assert_eq!(
             counts,
             [
                 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 0, 2, 2, 2, 0, 2, 0, 2, 0, 2,
-                2, 2, 2, 2, 2, 3, 0, 2, 2, 0, 2, 2, 0
+                2, 2, 2, 2, 2, 3, 0, 2, 2, 0, 2, 2, 2, 2, 2, 0
             ]
         );
         let rest: Vec<_> = found.iter().filter(|f| f.1 != CONDITION).collect();
-        assert_eq!(rest, [&(10, PATH)]);
+        assert_eq!(rest, [&(10, PATH), &(24, UNREAD), &(43, UNREAD)]);
         // Outside the proved crates, conditions are not this tool's business.
         assert_eq!(lines("#[cfg(windows)] pub fn os() {}"), []);
     }

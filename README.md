@@ -129,10 +129,10 @@ attribute, an attribute naming `mutants`, an `unsafe fn`, and any raw
 identifier such as `r#path`, which both tools would read as a different name.
 It fails on a `macro_rules!` other than the `watad-types` table macros, on
 `include!` anywhere, and on a macro invocation in item, impl or trait position
-other than `verus!` and those table macros. In any macro's arguments, at any depth, it also fails on `include`
-renamed, on a `mod` without a body and on a `macro_rules!`. The arguments of
-std and dependency macros in statement or expression position, such as
-`assert!`, are not mutated.
+other than `verus!` and those table macros. In any macro's arguments, at any
+depth, it also fails on `include` renamed, on a `mod` without a body and on a
+`macro_rules!`. The arguments of std and dependency macros in statement or
+expression position, such as `assert!`, are not mutated.
 
 gate-scan also reads every `verus!` block, in any position and in a
 `macro_rules!` body, with Verus's own parser. It fails on an exec fn without an
@@ -153,6 +153,8 @@ anywhere else, also as `cfg!` and in a macro body:
   `enum`, only at module level: the top of a file, or of a `mod` or `verus!`
   body there, not in a fn body or block;
 - `cfg(not(verus_keep_ghost))` on `use verus_builtin_macros::verus;`;
+- these two only as outer attributes, `#[..]`: an inner `#![..]` would cover
+  the whole module, not the item after it;
 - `cfg_attr(verus_keep_ghost, ..)` adding `derive(Structural)`,
   `verifier::opaque` or `verifier::rlimit(..)`.
 
