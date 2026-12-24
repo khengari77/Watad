@@ -78,7 +78,7 @@ pub struct ParseError {
     pub character: char,
 }
 
-/// Parse only explicit prosodic beats. Arabic orthography conversion is Layer 2.
+/// Parse only explicit prosodic beats. `watad-kitaba` converts Arabic spelling.
 pub fn parse(input: &str) -> Result<Vec<Beat>, ParseError> {
     input
         .char_indices()

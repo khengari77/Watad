@@ -27,7 +27,10 @@ that distinction when applying زحاف and عِلّة.
 - A Rust mathematical core whose annotated executable source is checked by Verus.
 
 Input is **explicit prosodic beats**: `/` or `1` for متحرك, and `0` for ساكن.
-Ordinary Arabic spelling → الكتابة العروضية conversion is outside the current API.
+`watad-kitaba` converts one fully vocalized hemistich to beats by a written
+[rule table](spec/orthography/kitaba-v1.md), and reports an error where the
+table has no rule. It is a library only: the CLI still takes beats, and text
+with missing marks is not read.
 
 ## Quick start
 
@@ -65,6 +68,7 @@ Usage profiles and circle profiles are distinct authorities.
 | `watad-checker` | Verified structural, recognition, and certificate contracts |
 | `watad-matcher` | Beat parsing, verse recognition, and explanations |
 | `watad-qasida` | Whole-poem recognition and certificate replay |
+| `watad-kitaba` | Fully vocalized text to beats, with a replayable trace |
 
 Runnable examples and generated symbol documentation:
 
