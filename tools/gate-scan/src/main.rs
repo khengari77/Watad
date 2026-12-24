@@ -285,17 +285,19 @@ fn braced(tokens: TokenStream) -> bool {
 /// or a `;`. An item in a block, such as an array length, a discriminant or
 /// a const argument, is still a crate item, and an `impl` there is global:
 /// under [`GHOST`] it would give Verus a method that shipped code does not
-/// have.
+/// have. The body is the first `{ .. }` outside every `<..>`, which also
+/// holds after a `where` clause's trailing comma; one inside `<..>` is a
+/// const argument or default.
 fn blockless(after: &[TokenTree]) -> bool {
+    let mut depth = 0;
     for (i, t) in after.iter().enumerate() {
+        let arrow = matches!(&after[..i], [.., TokenTree::Punct(m)] if m.as_char() == '-');
         match t {
             TokenTree::Punct(p) if p.as_char() == ';' => return true,
+            TokenTree::Punct(p) if p.as_char() == '<' => depth += 1,
+            TokenTree::Punct(p) if p.as_char() == '>' && !arrow => depth -= 1,
             TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => {
-                // After `<`, `,` or `=` a brace group is a const argument or
-                // default, not the body.
-                let block = matches!(&after[..i], [.., TokenTree::Punct(p)]
-                    if matches!(p.as_char(), '<' | ',' | '='));
-                return !block && bodies(g.stream());
+                return depth == 0 && bodies(g.stream());
             }
             TokenTree::Group(g) if braced(g.stream()) => return false,
             _ => {}
@@ -1111,6 +1113,17 @@ proof fn p() {}
 #[cfg(verus_keep_ghost)]
 pub enum F<T: Copy, const N: usize> where T: Clone { A { x: [T; N] }, #[doc = \"b\"] B(u8), #[doc = \"c\"] D { y: u8 }, C }
 #[cfg(verus_keep_ghost)] struct P<const N: usize>([u8; N]);
+#[cfg(verus_keep_ghost)] enum E2 { A, B { x: u8 } }
+#[cfg(verus_keep_ghost)] struct H<X: Into<Vec<u8>>> { x: X }
+#[cfg(verus_keep_ghost)]
+pub struct R<T, F>
+where
+    T: Clone,
+    F: Fn(T) -> T,
+{
+    pub x: T,
+    pub f: F,
+}
 pub fn z() -> u8 { { 1 } }
 #[cfg(test)]
 mod tests { use super::*; }
@@ -1171,15 +1184,20 @@ verus! { #(cfg(verus_keep_ghost)) struct S; }
 #[cfg(verus_keep_ghost)] enum U { A([u8; { impl S {} 1 }]) }
 #[cfg(verus_keep_ghost)] enum Q { A = X {} }
 verus! { #[cfg(verus_keep_ghost)] struct G([u8; { impl S { fn m(&self) -> (r: u8) ensures r == 1 { 1 } } 1 }]); }
+#[cfg(verus_keep_ghost)] struct W(u8) where [u8; { impl S {} 1 }]: Sized;
+#[cfg(verus_keep_ghost)] struct S3 where (): Tr<{ 1 }>;
+#[cfg(verus_keep_ghost)] struct A<X: Tr<{ 1 }>>([u8; { impl S {} 1 }], X);
+#[cfg(verus_keep_ghost)] struct C<Y, X: Tr<u8, { 1 }>>([u8; { impl S {} 1 }], X, Y);
+#[cfg(verus_keep_ghost)] struct S5<T>(T) where T: Tr<X = [u8; { impl S {} 1 }]>;
 ";
         let found = proved(other);
         let count = |line| found.iter().filter(|f| **f == (line, CONDITION)).count();
-        let counts: Vec<_> = (1..=50).map(count).collect();
+        let counts: Vec<_> = (1..=55).map(count).collect();
         assert_eq!(
             counts,
             [
                 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 0, 2, 2, 2, 0, 2, 0, 2, 0, 2,
-                2, 2, 2, 2, 2, 3, 0, 2, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
+                2, 2, 2, 2, 2, 3, 0, 2, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
             ]
         );
         let rest: Vec<_> = found.iter().filter(|f| f.1 != CONDITION).collect();
@@ -1199,6 +1217,10 @@ verus! { #[cfg(verus_keep_ghost)] struct G([u8; { impl S { fn m(&self) -> (r: u8
         assert!(blockless(&tokens("struct S;")));
         assert!(blockless(&tokens("struct S { x: u8 }")));
         assert!(!blockless(&tokens("struct S")));
+        // A variant's body follows its name, and the name a `,`, an
+        // attribute or nothing.
+        assert!(bodies("#[doc] A { x: u8 }".parse().unwrap()));
+        assert!(!bodies("(u8) A { x: u8 }".parse().unwrap()));
     }
 
     #[test]
