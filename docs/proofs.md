@@ -1037,7 +1037,8 @@ by this mechanism.
 ## 12. Verification evidence and mutation sensitivity
 
 The pinned driver verifies and natively compiles the annotated types, daira and
-checker sources, then runs the lugha integration suites. At this checkpoint,
+checker sources, then runs the checker and lugha integration suites. At this
+checkpoint,
 all 294 obligations passed, the driver integration stage passed 103 tests, and
 the complete workspace passed 149 tests/examples. Eight Python tests exercise
 the mutation-diagnostic classifier. These are distinct checks, not additive
