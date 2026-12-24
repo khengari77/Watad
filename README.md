@@ -130,11 +130,18 @@ tools would read as a different name. It fails on a `macro_rules!` other than
 the `watad-types` table macros, on `include!` anywhere, and on a macro
 invocation in item, impl or trait position other than `verus!` and those table
 macros. The arguments of std and dependency macros in statement or expression
-position, such as `assert!`, are not mutated. Inside `verus!`, including a
-`verus!` block in a `macro_rules!` body, it fails on an exec fn without
-`ensures` or `returns`, and on anything Verus takes on trust: `external`,
-`external_body`, the external specification forms, `axiom`, `admit` and
-`assume`. The check job also fails on a
+position, such as `assert!`, are not mutated.
+
+gate-scan also reads every `verus!` block, in any position and in a
+`macro_rules!` body, with Verus's own parser. It fails on an exec fn without an
+`ensures` or `returns` clause; it checks that the clause is there, not what it
+says. It fails on any word of its `HOLES` list in a `verus!` block or in an
+attribute: `external` and its relatives, the external specification forms,
+assumed termination, `axiom`, `admit` and `assume`. And `verus_keep_ghost`, the
+condition Verus builds with, may only add code for Verus, as
+`cfg(verus_keep_ghost)` or `cfg_attr(verus_keep_ghost, ..)`: any other use
+fails, because it could give cargo code that Verus never sees. The one
+exception is the import of `verus!` itself. The check job also fails on a
 `.cargo` path or a `.gitattributes` file. None of this stops a pull request
 from editing the workflow itself.
 

@@ -155,11 +155,11 @@ pub open spec fn adds_suffix(i: Illa) -> bool {
 }
 
 impl LetterPos {
-    pub closed spec fn spec_one_based(self) -> u8 { self.0 }
+    pub closed spec fn one_based_spec(self) -> u8 { self.0 }
 
     /// 1-based index into the letter stream.
     pub const fn one_based(self) -> (n: u8)
-        ensures n == self.spec_one_based(),
+        ensures n == self.one_based_spec(),
     {
         self.0
     }
@@ -168,7 +168,7 @@ impl LetterPos {
 impl Zihaf {
     /// The struck letter position (1-based).
     pub const fn position(self) -> (p: LetterPos)
-        ensures p.spec_one_based() == zihaf_index(self) + 1,
+        ensures p.one_based_spec() == zihaf_index(self) + 1,
     {
         match self {
             Zihaf::Khabn | Zihaf::Idmar | Zihaf::Waqs => LetterPos(2),

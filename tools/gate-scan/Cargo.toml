@@ -11,3 +11,5 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
 serde_json = "1"
 syn = { version = "2", features = ["full", "visit"] }
+# Verus's own parser, at the version `verus_builtin_macros` pins.
+verus_syn = { version = "=0.0.0-2026-09-06-0133", features = ["visit"] }
