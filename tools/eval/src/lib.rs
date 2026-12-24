@@ -14,7 +14,7 @@
 //! `tools/eval/README.md`.
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -63,14 +63,15 @@ pub fn profiles() -> Vec<MeterProfile> {
         .collect()
 }
 
-/// Reads a gold file. Empty lines and lines that start with `#` are skipped;
+/// Reads a gold file. Blank lines and lines that start with `#` are skipped;
 /// the first other line must name [`COLUMNS`], separated by tabs. A meter
-/// must be one of `profiles`.
+/// must be one of `profiles`, and neither hemistich's text or gold beats may
+/// be empty.
 pub fn parse_gold(text: &str, profiles: &[MeterProfile]) -> Result<Vec<Verse>, String> {
     let mut lines = text
         .lines()
         .enumerate()
-        .filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
+        .filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#'));
     let Some((n, header)) = lines.next() else {
         return Err("no header row".into());
     };
@@ -82,13 +83,14 @@ pub fn parse_gold(text: &str, profiles: &[MeterProfile]) -> Result<Vec<Verse>, S
         ));
     }
     let mut verses: Vec<Verse> = Vec::new();
+    let mut ids = HashSet::new();
     for (n, line) in lines {
         let at = |what: String| format!("line {}: {what}", n + 1);
         let fields: Vec<&str> = line.split('\t').collect();
         let [id, meter, sadr, ajuz, gold_sadr, gold_ajuz, source, check] = fields[..] else {
             return Err(at(format!("{} fields, not 8", fields.len())));
         };
-        if id.is_empty() || verses.iter().any(|v| v.id == id) {
+        if id.is_empty() || !ids.insert(id) {
             return Err(at(format!("the id {id:?} is empty or repeated")));
         }
         let Some(meter) = profiles
@@ -98,14 +100,23 @@ pub fn parse_gold(text: &str, profiles: &[MeterProfile]) -> Result<Vec<Verse>, S
         else {
             return Err(at(format!("no profile for the meter {meter:?}")));
         };
-        let beats = |cell: &str| {
-            watad_matcher::parse(cell).map_err(|e| at(format!("{:?} is not a beat", e.character)))
+        let named = [("sadr", sadr), ("ajuz", ajuz)];
+        if let Some((name, _)) = named.iter().find(|(_, cell)| cell.trim().is_empty()) {
+            return Err(at(format!("the {name} cell is empty")));
+        }
+        let beats = |name: &str, cell: &str| match watad_matcher::parse(cell) {
+            Ok(beats) if beats.is_empty() => Err(at(format!("the {name} cell has no beats"))),
+            Ok(beats) => Ok(beats),
+            Err(e) => Err(at(format!("{:?} is not a beat", e.character))),
         };
         verses.push(Verse {
             id: id.into(),
             meter,
             text: [sadr.into(), ajuz.into()],
-            gold: [beats(gold_sadr)?, beats(gold_ajuz)?],
+            gold: [
+                beats("gold_sadr", gold_sadr)?,
+                beats("gold_ajuz", gold_ajuz)?,
+            ],
             source: source.into(),
             check: check.into(),
         });
@@ -240,7 +251,8 @@ pub fn blame(ops: &[Op], rules: &[&'static str]) -> Vec<&'static str> {
 /// What recognition says of a verse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// A hemistich had no beats.
+    /// Kitaba refused a hemistich; the fault is the صدر's if both were
+    /// refused.
     Error(Fault),
     /// No profile fits.
     None,
@@ -273,6 +285,8 @@ pub fn recognize(
     sadr: &[Beat],
     ajuz: &[Beat],
 ) -> Result<Outcome, String> {
+    // `initial` is moot while `context` is 0: every initial-only form of the
+    // catalog also needs the تصريع context.
     let scope = Scope {
         context: 0,
         initial: false,
@@ -383,11 +397,18 @@ fn beats(beats: &[Beat]) -> String {
 
 /// The most frequent label, first in `verses` on a tie.
 pub fn majority(verses: &[Verse]) -> Option<Majority> {
-    let mut best: Option<(MeterName, usize)> = None;
+    // Labels in first-seen order, with their counts.
+    let mut counts: Vec<(MeterName, usize)> = Vec::new();
     for v in verses {
-        let count = verses.iter().filter(|w| w.meter == v.meter).count();
+        match counts.iter_mut().find(|(m, _)| *m == v.meter) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((v.meter, 1)),
+        }
+    }
+    let mut best: Option<(MeterName, usize)> = None;
+    for (m, count) in counts {
         if best.is_none_or(|(_, n)| count > n) {
-            best = Some((v.meter, count));
+            best = Some((m, count));
         }
     }
     best.map(|(m, right)| Majority {
@@ -512,7 +533,7 @@ pub fn report(s: &Summary) -> String {
     let systems = [&s.gold, &s.kitaba, &s.naive];
     let _ = writeln!(
         out,
-        "watad-eval · {} · {} verses · fully vocalized only: no split by diacritic density yet\n",
+        "watad-eval · {} · {} verses · no split by diacritic density yet\n",
         s.file, s.verses
     );
     let _ = writeln!(out, "{:<30}{:<20}{:<20}naive", "", "gold", "kitaba");
@@ -681,6 +702,9 @@ mod tests {
             row("b", "الهزج", ["x", "y"], ["/", "/"]),
         ];
         assert_eq!(gold(&two).unwrap().len(), 2);
+        // A line of spaces is blank, not a row.
+        let text = format!("{HEADER}\n   \n{}\n", two[0]);
+        assert_eq!(parse_gold(&text, &profiles()).unwrap().len(), 1);
     }
 
     #[test]
@@ -712,6 +736,22 @@ mod tests {
                 "'x' is not a beat",
             ),
             (ok.clone(), "the id \"a\" is empty or repeated"),
+            (
+                row("b", "الطويل", ["", "y"], ["/", "/"]),
+                "the sadr cell is empty",
+            ),
+            (
+                row("b", "الطويل", ["x", " "], ["/", "/"]),
+                "the ajuz cell is empty",
+            ),
+            (
+                row("b", "الطويل", ["x", "y"], ["", "/0"]),
+                "the gold_sadr cell has no beats",
+            ),
+            (
+                row("b", "الطويل", ["x", "y"], ["/", "  "]),
+                "the gold_ajuz cell has no beats",
+            ),
         ];
         for (bad, message) in cases {
             let rows = [ok.clone(), bad];
@@ -933,6 +973,22 @@ mod tests {
     }
 
     #[test]
+    fn the_report_claims_nothing_about_vocalization() {
+        // Unmarked text: kitaba refuses it, and the header must not say that
+        // the input was fully vocalized.
+        let rows = [row("bare", "الهزج", ["قال", "قال"], ["/0/0", "/0/0"])];
+        let summary = evaluate("bare.tsv", &gold(&rows).unwrap(), &profiles()).unwrap();
+        assert_eq!(summary.kitaba.faults.get("Unmarked"), Some(&2));
+        let text = report(&summary);
+        let header = text.lines().next().unwrap();
+        assert_eq!(
+            header,
+            "watad-eval · bare.tsv · 1 verses · no split by diacritic density yet"
+        );
+        assert!(!text.contains("vocalized"), "{text}");
+    }
+
+    #[test]
     fn a_ratio_is_given_with_its_percentage() {
         assert_eq!(ratio(1, 4), "1/4 (25.0%)");
         assert_eq!(ratio(2, 3), "2/3 (66.7%)");
@@ -948,7 +1004,7 @@ mod tests {
         ];
         let summary = evaluate("seed.tsv", &gold(&rows).unwrap(), &p).unwrap();
         let expected = "\
-watad-eval · seed.tsv · 2 verses · fully vocalized only: no split by diacritic density yet
+watad-eval · seed.tsv · 2 verses · no split by diacritic density yet
 
                               gold                kitaba              naive
 hemistichs read               4/4 (100.0%)        3/4 (75.0%)         4/4 (100.0%)
