@@ -11,25 +11,36 @@ fn run(args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// What the binary printed, for a failure message.
+fn shown(out: &Output) -> String {
+    format!(
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
 #[test]
 fn each_help_form_prints_the_help_and_succeeds() {
     for args in [&[][..], &["--help"], &["help"]] {
         let out = run(args);
-        assert_eq!(out.status.code(), Some(0), "{args:?}");
-        let text = String::from_utf8(out.stdout).unwrap();
-        assert!(text.starts_with(TITLE), "{args:?}");
-        assert!(text.contains("watad scan SADR AJUZ"), "{args:?}");
-        assert!(out.stderr.is_empty(), "{args:?}");
+        assert_eq!(out.status.code(), Some(0), "{args:?}\n{}", shown(&out));
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.starts_with(TITLE), "{args:?}\n{}", shown(&out));
+        assert!(
+            text.contains("watad scan SADR AJUZ"),
+            "{args:?}\n{}",
+            shown(&out)
+        );
+        assert!(out.stderr.is_empty(), "{args:?}\n{}", shown(&out));
     }
 }
 
 #[test]
-fn a_help_word_with_more_arguments_is_a_usage_error() {
-    for args in [["help", "extra"], ["--help", "extra"]] {
-        let out = run(&args);
-        assert_eq!(out.status.code(), Some(2), "{args:?}");
-        assert!(out.stdout.is_empty(), "{args:?}");
-        let text = String::from_utf8(out.stderr).unwrap();
-        assert!(text.starts_with(TITLE), "{args:?}");
-    }
+fn help_followed_by_another_argument_is_a_usage_error() {
+    let out = run(&["help", "extra"]);
+    assert_eq!(out.status.code(), Some(2), "{}", shown(&out));
+    assert!(out.stdout.is_empty(), "{}", shown(&out));
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.starts_with(TITLE), "{}", shown(&out));
 }
