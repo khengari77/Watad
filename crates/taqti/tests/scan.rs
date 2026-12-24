@@ -217,7 +217,10 @@ fn a_refused_hemistich_is_an_error_not_an_outcome() {
 }
 
 #[test]
-fn a_reading_refused_under_another_choice_is_an_error() {
+fn a_refused_default_reading_is_the_error() {
+    // A reading refused only under another choice cannot be built in this
+    // revision (the properties check every reading meets the default's
+    // sites); this is the reverse case.
     // بِهِ before a word that opens with a ساكن letter: kitaba refuses the
     // default reading, whose صلة puts two ساكن letters together. The
     // short reading alone would pass.
@@ -272,13 +275,60 @@ fn a_changed_scan_does_not_replay() {
     let mut s = fresh();
     s.outcome = Outcome::Certified(MeterName::Basit);
     assert!(!replays(&s));
-    // Too many is claimed only past the cap, and with no readings.
+    // Too many is claimed only for a verse past the cap: this one has two
+    // sites, so no count replays, above the cap or not.
     let mut s = fresh();
     s.outcome = Outcome::TooMany { sites: CAP + 1 };
     assert!(!replays(&s));
     s.candidates.clear();
-    assert!(replays(&s));
+    assert!(!replays(&s));
     s.outcome = Outcome::TooMany { sites: CAP };
+    assert!(!replays(&s));
+    s.outcome = Outcome::TooMany { sites: 2 };
+    assert!(!replays(&s));
+}
+
+#[test]
+fn a_too_many_count_is_counted_again() {
+    let p = profiles();
+    let too_many = |sites| watad_taqti::Scan {
+        outcome: Outcome::TooMany { sites },
+        candidates: Vec::new(),
+    };
+    // A verse with no site, and one with two.
+    assert!(!check(&p, SCOPE, "حَقٌّ", "حَقٌّ", &too_many(999)));
+    assert!(!check(&p, SCOPE, "قَالَ", "قَالَ", &too_many(999)));
+    // Past the cap, only the verse's own count replays.
+    let over = sites(CAP + 1);
+    assert!(check(&p, SCOPE, &over, "قَالَ", &too_many(CAP + 2)));
+    assert!(!check(&p, SCOPE, &over, "قَالَ", &too_many(CAP + 1)));
+    assert!(!check(&p, SCOPE, &over, "قَالَ", &too_many(40)));
+    // Text kitaba refuses replays no claim.
+    assert!(!check(&p, SCOPE, "لَكُنْ", "x", &too_many(999)));
+    assert!(!check(&p, SCOPE, &over, "لَكُنْ", &too_many(CAP + 1)));
+    // A whole scan does not replay under a cap the verse passes.
+    let small = Policy {
+        enumerated: &Choice::ALL,
+        cap: 1,
+    };
+    let whole = scan(&p, SCOPE, "قَالَ", "قَالَ").unwrap();
+    assert!(check(&p, SCOPE, "قَالَ", "قَالَ", &whole));
+    assert!(!small.check(&p, SCOPE, "قَالَ", "قَالَ", &whole));
+    assert!(small.check(&p, SCOPE, "قَالَ", "قَالَ", &too_many(2)));
+}
+
+#[test]
+fn a_certificate_is_replayed_against_its_profile() {
+    let p = profiles();
+    let fresh = || scan(&p, SCOPE, RAJAZ[0], RAJAZ[1]).unwrap();
+    let replays = |s: &watad_taqti::Scan| check(&p, SCOPE, RAJAZ[0], RAJAZ[1], s);
+    assert!(replays(&fresh()));
+    // الكامل's certificate under الرجز's profile and the reverse: the
+    // profiles and so the outcome are unchanged, only the certificates.
+    let mut s = fresh();
+    let (kamil, rajaz) = s.candidates[0].matches.split_at_mut(1);
+    std::mem::swap(&mut kamil[0].certificate, &mut rajaz[0].certificate);
+    assert_eq!(classify(&p, &s.candidates), s.outcome);
     assert!(!replays(&s));
 }
 

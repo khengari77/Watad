@@ -166,13 +166,15 @@ impl Policy {
         })
     }
 
-    /// True if `result` replays for this verse: each reading is what kitaba
-    /// gives for its text under its own choices, the choice vectors are
-    /// exactly [`Policy::vectors`] of the first reading's sites, in order,
-    /// each certificate checks against its profile and its reading's beats,
-    /// and the outcome is the one the matches give. An
-    /// [`Outcome::TooMany`] scan must have no readings and more sites than
-    /// the cap. That no profile was left out of a reading's matches is
+    /// True if `result` replays for this verse. The sites are counted again
+    /// on each hemistich's default reading, as [`Policy::scan`] counts them,
+    /// and text kitaba refuses replays nothing. Past the cap, the scan must
+    /// be [`Outcome::TooMany`] with that count and no readings. Otherwise
+    /// each reading is what kitaba gives for its text under its own choices,
+    /// the choice vectors are exactly [`Policy::vectors`] of the default
+    /// readings' sites, in order, each certificate checks against its
+    /// profile and its reading's beats, and the outcome is the one the
+    /// matches give. That no profile was left out of a reading's matches is
     /// recognition's own claim, not replayed here.
     pub fn check(
         &self,
@@ -182,16 +184,17 @@ impl Policy {
         ajuz: &str,
         result: &Scan,
     ) -> bool {
-        if let Outcome::TooMany { sites } = result.outcome {
-            return sites > self.cap && result.candidates.is_empty();
-        }
-        let Some(first) = result.candidates.first() else {
+        let (Ok(s0), Ok(a0)) = (
+            watad_kitaba::convert(sadr, &[]),
+            watad_kitaba::convert(ajuz, &[]),
+        ) else {
             return false;
         };
-        let (sadrs, ajuzs) = (
-            self.vectors(&first.sadr.sites),
-            self.vectors(&first.ajuz.sites),
-        );
+        let sites = self.open(&s0) + self.open(&a0);
+        if sites > self.cap {
+            return result.outcome == Outcome::TooMany { sites } && result.candidates.is_empty();
+        }
+        let (sadrs, ajuzs) = (self.vectors(&s0.sites), self.vectors(&a0.sites));
         let expected = sadrs
             .iter()
             .flat_map(|s| ajuzs.iter().map(move |a| (s.clone(), a.clone())));
