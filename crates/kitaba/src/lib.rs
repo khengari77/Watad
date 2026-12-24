@@ -1070,3 +1070,24 @@ impl Pass<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The entry id and clitic letters `find` gives for `text`.
+    fn found(text: &str) -> Option<(usize, &'static str)> {
+        let word = letters(text).unwrap();
+        find(&word).map(|(at, entry, _)| (at, entry.id))
+    }
+
+    #[test]
+    fn the_article_drops_its_alif_behind_lam_only() {
+        // The rules refuse بِلرَّحْمَنِ whether or not it matches, so only
+        // the matcher shows that it does not.
+        assert_eq!(found("لِلرَّحْمَنِ"), Some((1, "L13")));
+        assert_eq!(found("بِالرَّحْمَنِ"), Some((1, "L13")));
+        assert_eq!(found("بِلرَّحْمَنِ"), None);
+        assert_eq!(found("وَلِلرَّحْمَنِ"), Some((2, "L13")));
+    }
+}

@@ -101,10 +101,14 @@ one `/` in front, except before an entry that opens with همزة الوصل, wh
 | X09 | عَمْرٌو ابْنُ | `/0//0/0` | K01 K02 K01 K16 L16 K10 K02 K01 K17 |
 | X10 | أَأُولَئِكَ | `///0//0` | K01 K01 L19 K01 L19 K01 K01 K17 |
 | X11 | هَذِهِ نَاقَةٌ | `/0//0/0//0` | K01 L02 K01 K01 K18 K01 K05 K01 K01 K04 |
+| X12 | اللَّهُ أَكْبَرُ | `/0/0//0//0` | K09 K12 K03 K01 L09 K01 K01 K02 K01 K01 K17 |
+| X13 | إِلَهُ قَوْمٍ | `//0//0/0` | K01 K01 L12 K01 K01 K02 K01 K04 |
 
 X04 is the عجز of the Alfiyya's first verse in the evaluation seed. X08 puts
 the lengthened rhyme vowel (K17) on the ر, before the step of the silent و.
 X11 lengthens the ه of هذه before a متحرك letter, as C3 does by default.
+X12 and X13 put الله and إله before a متحرك word: the letter the table adds
+is ساكن, so their ه follows a ساكن letter and C3 does not lengthen it.
 
 ## Near misses
 
@@ -128,8 +132,9 @@ read as kitaba-v1 says, with no lexical step, or refused (`Unsupported`).
 N01 writes the dagger alif, N02 and N03 write out the letter that is read,
 and kitaba-v1 reads all three correctly. N04 is عمرو in the accusative,
 spelled without its و. N05 is أُولى, whose و is read. N06 is لَ + كُنَّا, and
-its letters are on the refused list. N07 to N10 lack a mark the entry fixes:
-the shadda, the kasra of م, the kasra of إ. N11 is تالله, which this table
+its letters are on the refused list. N07 to N09 lack a mark the entry fixes:
+the shadda, the kasra of م, the kasra of إ. N10 has a kasra on م where the
+entry fixes a fatha. N11 is تالله, which this table
 does not list: ت is not one of the letters taken off the front of a word.
 
 ## Limits
