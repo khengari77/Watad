@@ -32,8 +32,8 @@ For each of the three:
 - hemistichs read (kitaba refuses some), and exact hemistich beat matches;
 - beat edits per gold beat: the Levenshtein distance to the gold, summed over
   the hemistichs read;
-- per verse: certified (one meter), ambiguous (several), none, or error (a
-  hemistich had no beats);
+- per verse: certified (one meter), ambiguous (several), none, or error
+  (kitaba refused a hemistich);
 - meter accuracy on the certified verses. Ambiguous, none and error are
   abstentions; for ambiguous verses it also counts how often the label is
   among the meters.
@@ -53,8 +53,8 @@ reports the diff.
 
 ## Gold files
 
-Tab-separated, UTF-8. Empty lines and lines that start with `#` are skipped.
-The first other line names the columns:
+Tab-separated, UTF-8. Blank lines and lines that start with `#` are skipped.
+The first other line names the columns. No text or beat cell may be empty:
 
 | Column | Content |
 | --- | --- |
