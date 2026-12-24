@@ -257,8 +257,8 @@ pub fn convert(text: &str, choices: &[u8]) -> Result<Reading, Error> {
         }
         pass.letter(i)?;
         if let Lexical::Added(entry) = letters[i].lexical {
-            // No entry adds a letter at the end of a word (the lexicon test
-            // checks), so this one is never shortened or joined.
+            // A read letter follows every added letter of an entry (a unit
+            // test checks), so this one is never shortened or joined.
             pass.still(i, Rule::Lexical(entry), true);
             pass.prev = Prev::Still;
         }
@@ -462,8 +462,8 @@ pub struct Entry {
 /// The lexical table of `spec/orthography/lexicon-v1.md`. A word matches an
 /// entry when its letters and marks are those of [`Entry::written`], by
 /// itself or behind one or more of أ و ف ب ك ل, and no dagger alif is
-/// written in it. Behind ل, an entry that opens with the article also
-/// matches without its ا (لِلرَّحْمَنِ).
+/// written anywhere in the word, its clitics included. Behind ل, an entry
+/// that opens with the article also matches without its ا (لِلرَّحْمَنِ).
 pub const LEXICON: [Entry; 23] = [
     entry("L01", "هَ+ذَا"),
     entry("L02", "هَ+ذِه*"),
@@ -537,20 +537,25 @@ fn molds(written: &str) -> Vec<Mold> {
 }
 
 /// True if `word` is the letters of `molds`, with their marks where the
-/// entry fixes them, and has no dagger alif.
+/// entry fixes them.
 fn fits(word: &[Letter], molds: &[Mold]) -> bool {
     let base = |l: &Letter| if l.base == WASLA { 'ا' } else { l.base };
     word.len() == molds.len()
         && word.iter().zip(molds).all(|(l, m)| {
             let marks = (l.mark, l.shadda) == (m.letter.mark, m.letter.shadda);
-            base(l) == base(&m.letter) && !l.dagger && (m.free || marks)
+            base(l) == base(&m.letter) && (m.free || marks)
         })
 }
 
 /// The entry `word` matches after its first `at` letters, which are
-/// [`clitic`] letters, and the letters of the entry that it matches.
+/// [`clitic`] letters, and the letters of the entry that it matches. A word
+/// with a dagger alif anywhere in it, on a clitic too, matches none:
+/// kitaba-v1 reads it as written.
 fn find(word: &[Letter]) -> Option<(usize, &'static Entry, Vec<Mold>)> {
-    for at in 0..=word.len() {
+    if word.iter().any(|l| l.dagger) {
+        return None;
+    }
+    for at in 0..word.len() {
         let before = at.checked_sub(1).map(|b| word[b].base);
         if before.is_some_and(|c| !clitic(c)) {
             return None;
@@ -1089,5 +1094,30 @@ mod tests {
         assert_eq!(found("بِالرَّحْمَنِ"), Some((1, "L13")));
         assert_eq!(found("بِلرَّحْمَنِ"), None);
         assert_eq!(found("وَلِلرَّحْمَنِ"), Some((2, "L13")));
+        // Only an entry that opens with the article loses its first letter:
+        // L20 does not match behind ل without its أ.
+        assert_eq!(found("لِولُو"), None);
+    }
+
+    #[test]
+    fn a_dagger_alif_on_a_clitic_matches_no_entry() {
+        assert_eq!(found("فَهَذَا"), Some((1, "L01")));
+        assert_eq!(found("فَٰهَذَا"), None);
+        assert_eq!(found("وَٰلَكِنْ"), None);
+    }
+
+    #[test]
+    fn a_read_letter_follows_every_added_letter() {
+        // `convert` reads an added letter as never shortened or joined, so
+        // it must not be the last letter of the word that is read.
+        for entry in &LEXICON {
+            let molds = molds(entry.written);
+            for (i, m) in molds.iter().enumerate() {
+                if m.edit == Edit::Added {
+                    let read = molds[i + 1..].iter().any(|n| n.edit == Edit::Read);
+                    assert!(read, "{}", entry.id);
+                }
+            }
+        }
     }
 }
