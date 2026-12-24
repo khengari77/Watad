@@ -1,0 +1,61 @@
+# Watad evaluation gold, seed revision 1. One verse per row, tab-separated.
+#
+# What this file is: 27 fully vocalized verses, at least one for each of the
+# sixteen meters of the usage profiles. The text is vocalized as it is recited
+# and as spec/orthography/kitaba-v1.md asks of its input (the rhyme vowel is
+# written short, and the converter lengthens it by K17).
+#
+# How the beats were made: written out by Claude, an AI model, applying the
+# rules of kitaba-v1 with the default choice at each site, before watad-kitaba
+# was run on the text. They were then checked against recognition:
+# watad_matcher::recognize over the sixteen usage profiles, with no
+# caller-supplied context, must return the labelled meter, alone or among
+# others. The `check` column records that result, and tools/eval/tests/seed.rs
+# checks that it still holds.
+#
+# What this file is not: human-adjudicated. The beats are machine-derived and
+# consistency-checked; no person has read them against a recitation. A beat
+# that the rule table and the model both get wrong is not caught here, so this
+# file cannot measure the rule table against human readings. It pins down that
+# the converter reproduces the table on these lines, and gives the baselines a
+# fixed input.
+#
+# Sources: rows whose id ends in -key are the meter keys (مفاتيح البحور)
+# commonly attributed to صفي الدين الحلي; the second hemistich of each key is
+# the meter's feet. The other rows are lines of classical poems, all long in
+# the public domain, named in the `source` column. The texts were written from
+# the standard reading of each line, not copied from a named printed edition
+# in this revision: check them against an edition before using them as
+# evidence about a poem.
+#
+# The meter label is the meter the poem is classed under in the tradition (for
+# a key, the meter it names). Beats: `/` متحرك, `0` ساكن; spaces between feet
+# are for reading only.
+id	meter	sadr	ajuz	gold_sadr	gold_ajuz	source	check
+tawil-key	الطويل	طَوِيلٌ لَهُ دُونَ الْبُحُورِ فَضَائِلُ	فَعُولُنْ مَفَاعِيلُنْ فَعُولُنْ مَفَاعِلُ	//0/0 //0/0/0 //0/ //0//0	//0/0 //0/0/0 //0/0 //0//0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، الطويل	kitaba-v1 rules, by Claude; matcher: الطويل
+tawil-imru	الطويل	قِفَا نَبْكِ مِنْ ذِكْرَى حَبِيبٍ وَمَنْزِلِ	بِسِقْطِ اللِّوَى بَيْنَ الدَّخُولِ فَحَوْمَلِ	//0/0 //0/0/0 //0/0 //0//0	//0/0 //0/0/0 //0/ //0//0	امرؤ القيس، المعلقة، البيت 1	kitaba-v1 rules, by Claude; matcher: الطويل
+tawil-tarafa	الطويل	لِخَوْلَةَ أَطْلَالٌ بِبُرْقَةِ ثَهْمَدِ	تَلُوحُ كَبَاقِي الْوَشْمِ فِي ظَاهِرِ الْيَدِ	//0/ //0/0/0 //0/ //0//0	//0/ //0/0/0 //0/0 //0//0	طرفة بن العبد، المعلقة، البيت 1	kitaba-v1 rules, by Claude; matcher: الطويل
+madid-key	المديد	لِمَدِيدِ الشِّعْرِ عِنْدِي صِفَاتُ	فَاعِلَاتُنْ فَاعِلُنْ فَاعِلَاتُ	///0/0 /0//0 /0//0/0	/0//0/0 /0//0 /0//0/0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، المديد	kitaba-v1 rules, by Claude; matcher: المديد
+madid-muhalhil	المديد	يَا لَبَكْرٍ أَنْشِرُوا لِي كُلَيْبًا	يَا لَبَكْرٍ أَيْنَ أَيْنَ الْفِرَارُ	/0//0/0 /0//0 /0//0/0	/0//0/0 /0//0 /0//0/0	المهلهل بن ربيعة	kitaba-v1 rules, by Claude; matcher: المديد
+basit-key	البسيط	إِنَّ الْبَسِيطَ لَدَيْهِ يُبْسَطُ الْأَمَلُ	مُسْتَفْعِلُنْ فَاعِلُنْ مُسْتَفْعِلُنْ فَعِلُ	/0/0//0 ///0 //0//0 ///0	/0/0//0 /0//0 /0/0//0 ///0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، البسيط	kitaba-v1 rules, by Claude; matcher: البسيط
+basit-mutanabbi	البسيط	الْخَيْلُ وَاللَّيْلُ وَالْبَيْدَاءُ تَعْرِفُنِي	وَالسَّيْفُ وَالرُّمْحُ وَالْقِرْطَاسُ وَالْقَلَمُ	/0/0//0 /0//0 /0/0//0 ///0	/0/0//0 /0//0 /0/0//0 ///0	المتنبي، الديوان، الميمية «وا حرّ قلباه»	kitaba-v1 rules, by Claude; matcher: البسيط
+wafir-key	الوافر	بُحُورُ الشِّعْرِ وَافِرُهَا جَمِيلُ	مُفَاعَلَتُنْ مُفَاعَلَتُنْ فَعُولُ	//0/0/0 //0///0 //0/0	//0///0 //0///0 //0/0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، الوافر	kitaba-v1 rules, by Claude; matcher: الوافر
+wafir-amr	الوافر	أَلَا هُبِّي بِصَحْنِكِ فَاصْبَحِينَا	وَلَا تُبْقِي خُمُورَ الْأَنْدَرِينَا	//0/0/0 //0///0 //0/0	//0/0/0 //0/0/0 //0/0	عمرو بن كلثوم، المعلقة، البيت 1	kitaba-v1 rules, by Claude; matcher: الوافر
+kamil-key	الكامل	كَمُلَ الْجَمَالُ مِنَ الْبُحُورِ الْكَامِلُ	مُتَفَاعِلُنْ مُتَفَاعِلُنْ مُتَفَاعِلُ	///0//0 ///0//0 /0/0//0	///0//0 ///0//0 ///0//0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، الكامل	kitaba-v1 rules, by Claude; matcher: الكامل
+kamil-antara	الكامل	هَلْ غَادَرَ الشُّعَرَاءُ مِنْ مُتَرَدَّمِ	أَمْ هَلْ عَرَفْتَ الدَّارَ بَعْدَ تَوَهُّمِ	/0/0//0 ///0//0 ///0//0	/0/0//0 /0/0//0 ///0//0	عنترة بن شداد، المعلقة، البيت 1	kitaba-v1 rules, by Claude; matcher: الكامل
+hazaj-key	الهزج	عَلَى الْأَهْزَاجِ تَسْهِيلُ	مَفَاعِيلُنْ مَفَاعِيلُ	//0/0/0 //0/0/0	//0/0/0 //0/0/0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، الهزج	kitaba-v1 rules, by Claude; matcher: الوافر الهزج
+hazaj-find	الهزج	صَفَحْنَا عَنْ بَنِي ذُهْلٍ	وَقُلْنَا الْقَوْمُ إِخْوَانُ	//0/0/0 //0/0/0	//0/0/0 //0/0/0	الفِنْد الزِّمّاني، في ديوان الحماسة لأبي تمام، باب الحماسة	kitaba-v1 rules, by Claude; matcher: الوافر الهزج
+rajaz-key	الرجز	فِي أَبْحُرِ الْأَرْجَازِ بَحْرٌ يَسْهُلُ	مُسْتَفْعِلُنْ مُسْتَفْعِلُنْ مُسْتَفْعِلُ	/0/0//0 /0/0//0 /0/0//0	/0/0//0 /0/0//0 /0/0//0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، الرجز	kitaba-v1 rules, by Claude; matcher: الكامل الرجز
+rajaz-alfiyya	الرجز	قَالَ مُحَمَّدٌ هُوَ ابْنُ مَالِكِ	أَحْمَدُ رَبِّي اللَّهَ خَيْرَ مَالِكِ	/0///0 //0//0 //0//0	/0///0 /0/0//0 //0//0	ابن مالك، الألفية، البيت 1	kitaba-v1 rules, by Claude; matcher: الرجز
+rajaz-atahiya	الرجز	إِنَّ الشَّبَابَ وَالْفَرَاغَ وَالْجِدَهْ	مَفْسَدَةٌ لِلْمَرْءِ أَيُّ مَفْسَدَهْ	/0/0//0 //0//0 //0//0	/0///0 /0/0//0 //0//0	أبو العتاهية، الأرجوزة «ذات الأمثال»	kitaba-v1 rules, by Claude; matcher: الرجز
+ramal-wardi	الرمل	اعْتَزِلْ ذِكْرَ الْأَغَانِي وَالْغَزَلْ	وَقُلِ الْفَصْلَ وَجَانِبْ مَنْ هَزَلْ	/0//0/0 /0//0/0 /0//0	///0/0 ///0/0 /0//0	ابن الوردي، اللامية، البيت 1	kitaba-v1 rules, by Claude; matcher: الرمل
+sari-key	السريع	بَحْرٌ سَرِيعٌ مَا لَهُ سَاحِلُ	مُسْتَفْعِلُنْ مُسْتَفْعِلُنْ فَاعِلُ	/0/0//0 /0/0//0 /0//0	/0/0//0 /0/0//0 /0//0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، السريع	kitaba-v1 rules, by Claude; matcher: السريع
+munsarih-key	المنسرح	مُنْسَرِحٌ فِيهِ يُضْرَبُ الْمَثَلُ	مُسْتَفْعِلُنْ مَفْعُولَاتُ مُفْتَعِلُ	/0///0 /0//0/ /0///0	/0/0//0 /0/0/0/ /0///0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، المنسرح	kitaba-v1 rules, by Claude; matcher: المنسرح
+khafif-key	الخفيف	يَا خَفِيفًا خَفَّتْ بِهِ الْحَرَكَاتُ	فَاعِلَاتُنْ مُسْتَفْعِلُنْ فَاعِلَاتُ	/0//0/0 /0/0//0 ///0/0	/0//0/0 /0/0//0 /0//0/0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، الخفيف	kitaba-v1 rules, by Claude; matcher: الخفيف
+khafif-maarri	الخفيف	غَيْرُ مُجْدٍ فِي مِلَّتِي وَاعْتِقَادِي	نَوْحُ بَاكٍ وَلَا تَرَنُّمُ شَادِ	/0//0/0 /0/0//0 /0//0/0	/0//0/0 //0//0 ///0/0	أبو العلاء المعري، سقط الزند، الدالية في رثاء الفقيه الحنفي	kitaba-v1 rules, by Claude; matcher: الخفيف
+mudari-key	المضارع	تُعَدُّ الْمُضَارِعَاتُ	مَفَاعِيلُ فَاعِلَاتُ	//0/0/ /0//0/0	//0/0/ /0//0/0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، المضارع	kitaba-v1 rules, by Claude; matcher: المضارع
+muqtadab-key	المقتضب	اقْتَضِبْ كَمَا سَأَلُوا	مَفْعُلَاتُ مُفْتَعِلُ	/0//0/ /0///0	/0//0/ /0///0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، المقتضب	kitaba-v1 rules, by Claude; matcher: المقتضب
+muqtadab-nuwas	المقتضب	حَامِلُ الْهَوَى تَعِبٌ	يَسْتَخِفُّهُ الطَّرَبُ	/0//0/ /0///0	/0//0/ /0///0	أبو نواس، الديوان	kitaba-v1 rules, by Claude; matcher: المقتضب
+mujtathth-key	المجتث	إِنْ جُثَّتِ الْحَرَكَاتُ	مُسْتَفْعِلُنْ فَاعِلَاتُ	/0/0//0 ///0/0	/0/0//0 /0//0/0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، المجتث	kitaba-v1 rules, by Claude; matcher: المجتث
+mutaqarib-key	المتقارب	عَنِ الْمُتَقَارِبِ قَالَ الْخَلِيلُ	فَعُولُنْ فَعُولُنْ فَعُولُنْ فَعُولُ	//0/ //0/ //0/0 //0/0	//0/0 //0/0 //0/0 //0/0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، المتقارب	kitaba-v1 rules, by Claude; matcher: المتقارب
+mutadarak-key	المتدارك	حَرَكَاتُ الْمُحْدَثِ تَنْتَقِلُ	فَعِلُنْ فَعِلُنْ فَعِلُنْ فَعِلُ	///0 /0/0 ///0 ///0	///0 ///0 ///0 ///0	مفاتيح البحور، المنسوبة إلى صفي الدين الحلي، المتدارك	kitaba-v1 rules, by Claude; matcher: المتدارك

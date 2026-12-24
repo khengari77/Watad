@@ -338,6 +338,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "watad-eval"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "watad-daira",
+ "watad-kitaba",
+ "watad-lugha",
+ "watad-matcher",
+ "watad-types",
+]
+
+[[package]]
 name = "watad-explorer"
 version = "0.0.0"
 dependencies = [

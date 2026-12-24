@@ -107,6 +107,16 @@ Allocation failure and process resource limits remain environmental limits.
 - [Proof scope and reproduction](formal/README.md)
 - [Mathematical specifications and proof explanations](docs/proofs.md)
 
+## Evaluation
+
+`cargo run -p watad-eval` measures text → beats → meter on a gold file and
+prints the baselines of issue #1 beside `watad-kitaba`: exact hemistich beats,
+beat edit distance, and certified, ambiguous, none and error rates with meter
+accuracy on the certified verses. It runs offline on a 27-verse seed that is
+machine-derived and checked by recognition, not read by people, so it cannot
+yet say whether the rule table matches recitation. See
+[its README](tools/eval/README.md).
+
 ## Build and check
 
 ```sh
