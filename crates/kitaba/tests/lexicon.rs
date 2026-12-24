@@ -126,7 +126,7 @@ fn every_vector_reads_as_the_table_says() {
 #[test]
 fn a_near_miss_matches_no_entry() {
     let misses = rows("N");
-    assert_eq!(misses.len(), 11);
+    assert_eq!(misses.len(), 12);
     for row in misses {
         match convert(row[1], &[]) {
             Ok(reading) => {

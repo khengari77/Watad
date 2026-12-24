@@ -25,8 +25,9 @@ read too, but kitaba-v1 reads it by a rule (K14), so it is not listed here.
 - Behind ل, an entry that opens with the article also matches without its ا:
   لِلرَّحْمَنِ. لله is spelled without the article's ل as well, so it is an
   entry of its own (L10).
-- A word with a dagger alif written in it matches no entry. The dagger
-  already shows the ا (هٰذا، اللّٰه), and kitaba-v1 reads it.
+- A word with a dagger alif written in it, on a clitic letter too, matches
+  no entry. The dagger already shows the ا (هٰذا، اللّٰه), and kitaba-v1
+  reads it.
 - A word that matches no entry is read as kitaba-v1 says: refused if its
   letters are on kitaba-v1's list of Refused words, and read as written
   otherwise. The near misses below show both.
@@ -128,6 +129,7 @@ read as kitaba-v1 says, with no lexical step, or refused (`Unsupported`).
 | N09 | إلَهٌ | Unsupported |
 | N10 | الرَّحْمِنُ | Unsupported |
 | N11 | تَاللَّهِ | Unsupported |
+| N12 | فَٰهَذَا | `/0//0` |
 
 N01 writes the dagger alif, N02 and N03 write out the letter that is read,
 and kitaba-v1 reads all three correctly. N04 is عمرو in the accusative,
@@ -136,6 +138,8 @@ its letters are on the refused list. N07 to N09 lack a mark the entry fixes:
 the shadda, the kasra of م, the kasra of إ. N10 has a kasra on م where the
 entry fixes a fatha. N11 is تالله, which this table
 does not list: ت is not one of the letters taken off the front of a word.
+N12 writes a dagger alif on the clitic ف, so the word matches no entry and
+kitaba-v1 reads it as written: فَا + هَذَا, with no ا after the ه.
 
 ## Limits
 
