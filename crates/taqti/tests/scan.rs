@@ -90,6 +90,12 @@ fn a_meter_fitted_by_two_profiles_is_still_certified() {
     assert_eq!(first.matches.len(), 2);
     assert_eq!(first.meters(&p), [MeterName::Tawil]);
     assert!(Policy::DEFAULT.check(&p, SCOPE, SADR, AJUZ, &result));
+    // A certificate on no profile replays nothing, though the other
+    // profile keeps the outcome.
+    let mut forged = result;
+    forged.candidates[0].matches[1].profile = p.len();
+    assert_eq!(classify(&p, &forged.candidates), forged.outcome);
+    assert!(!Policy::DEFAULT.check(&p, SCOPE, SADR, AJUZ, &forged));
 }
 
 #[test]
@@ -306,6 +312,7 @@ fn a_too_many_count_is_counted_again() {
     // Text kitaba refuses replays no claim.
     assert!(!check(&p, SCOPE, "لَكُنْ", "x", &too_many(999)));
     assert!(!check(&p, SCOPE, &over, "لَكُنْ", &too_many(CAP + 1)));
+    assert!(!check(&p, SCOPE, "لَكُنْ", &over, &too_many(CAP + 1)));
     // A whole scan does not replay under a cap the verse passes.
     let small = Policy {
         enumerated: &Choice::ALL,
@@ -315,6 +322,13 @@ fn a_too_many_count_is_counted_again() {
     assert!(check(&p, SCOPE, "قَالَ", "قَالَ", &whole));
     assert!(!small.check(&p, SCOPE, "قَالَ", "قَالَ", &whole));
     assert!(small.check(&p, SCOPE, "قَالَ", "قَالَ", &too_many(2)));
+    // The right count with readings attached replays nothing: here the
+    // whole scan relabelled, and past the default cap another verse's.
+    let mut forged = whole;
+    forged.outcome = Outcome::TooMany { sites: 2 };
+    assert!(!small.check(&p, SCOPE, "قَالَ", "قَالَ", &forged));
+    forged.outcome = Outcome::TooMany { sites: CAP + 2 };
+    assert!(!check(&p, SCOPE, &over, "قَالَ", &forged));
 }
 
 #[test]

@@ -10,7 +10,7 @@ watad-daira = { path = "../daira" }
 watad-kitaba = { path = "../kitaba" }
 watad-lugha = { path = "../lugha" }
 watad-matcher = { path = "../matcher" }
-watad-types = { path = "../types" }
 
 [dev-dependencies]
 proptest = { version = "1.11", default-features = false, features = ["std"] }
+watad-types = { path = "../types" }
