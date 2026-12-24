@@ -110,6 +110,8 @@ impl MeterProfile {
     pub fn definition(&self) -> &Definition {
         &self.definition
     }
+    /// Always true: [`MeterProfile::new`] is the only constructor, and it
+    /// binds the profile to its meter's circle.
     pub fn is_circle_bound(&self) -> bool {
         self.core.is_circle_bound()
     }
