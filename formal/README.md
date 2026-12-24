@@ -95,10 +95,13 @@ and ردف remain caller claims.
 Verus, SMT solving, the relevant preverified library specifications, the official
 proof-erasure macro and Rust/LLVM are trusted tools. Project verification runs
 with `--no-cheating`; project `assume`, `admit`, `external_body` and
-`assume_specification` are rejected. `tools/gate-scan` rejects those words and
-the other external and assumed-termination forms before Verus runs, requires an
-`ensures` or `returns` clause on every exec fn inside `verus!`, and rejects a
-`verus_keep_ghost` condition that would hide code from Verus. Allocation
+`assume_specification` are rejected. In a separate CI job, `tools/gate-scan`
+rejects those words and the other forms on its `HOLES` list, requires an
+`ensures` or `returns` clause on every exec fn inside `verus!`, and allows
+`cfg`, `cfg_attr` and `verus_keep_ghost` in the verified crates only in the
+forms the top-level README lists. It reads syntax and does not resolve names,
+so it narrows the ways cargo and Verus could build different code without
+ruling them all out. Allocation
 failure, stack/memory limits and the operating environment remain outside
 mathematical termination contracts.
 Exact recognition can require exponential search.

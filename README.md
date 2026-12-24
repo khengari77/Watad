@@ -144,13 +144,29 @@ gate-scan also reads every `verus!` block, in any position and in a
 `ensures` or `returns` clause; it checks that the clause is there, not what it
 says. It fails on any word of its `HOLES` list in a `verus!` block or in an
 attribute: `external` and its relatives, the external specification forms,
-assumed termination, `axiom`, `admit` and `assume`. And `verus_keep_ghost`, the
-condition Verus builds with, may only add code for Verus, as
-`cfg(verus_keep_ghost)` or `cfg_attr(verus_keep_ghost, ..)`: any other use
-fails, because it could give cargo code that Verus never sees. The one
-exception is the import of `verus!` itself. The check job also fails on a
-`.cargo` path or a `.gitattributes` file. None of this stops a pull request
-from editing the workflow itself.
+assumed termination, `axiom`, `admit`, `assume`, `assume_new`,
+`automatically_derived` and `internal`. Inside `verus!` it fails on a macro in
+item, impl or trait position and on a `mod` without a body.
+
+`verus!` may appear only in the three crates the Verus job verifies. In those
+crates a condition could give cargo code that Verus never sees, so `cfg`,
+`cfg_attr` and `verus_keep_ghost` may appear only in these forms, and fail
+anywhere else, also as `cfg!` and in a macro body:
+
+- `cfg(test)` and `cfg_attr(not(test), no_std)`;
+- `cfg(verus_keep_ghost)` on a `use`, `struct`, `enum` or `type`;
+- `cfg(not(verus_keep_ghost))` on `use verus_builtin_macros::verus;`;
+- `cfg_attr(verus_keep_ghost, ..)` adding `derive(Structural)`,
+  `verifier::opaque` or `verifier::rlimit(..)`.
+
+These rules read tokens and syntax. They catch mistakes and the direct ways
+around the two tools; they do not prove that cargo and Verus build the same
+program. Known gaps: an import or type that only Verus sees can shadow a name
+cargo takes from a glob import or the prelude; an exec `const` or `static` in
+`verus!` needs no contract; macros in statement or expression position are not
+opened; and the three table macros are trusted by name. The check job also
+fails on a `.cargo` path or a `.gitattributes` file. None of this stops a pull
+request from editing the workflow or gate-scan itself.
 
 ## License
 

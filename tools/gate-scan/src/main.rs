@@ -29,8 +29,18 @@
 //! exec fn in it must have an `ensures` or `returns` clause. The check is that
 //! the clause is there, not that it says enough. No word in the block, and no
 //! attribute in the file, may mark code Verus takes on trust: see [`HOLES`].
-//! And `verus_keep_ghost`, the condition Verus builds with, may only add code
-//! for Verus, so that cargo never builds code Verus does not see.
+//! Inside `verus!`, a macro in item, impl or trait position and a `mod x;` are
+//! rejected: neither tool would read what they bring in.
+//!
+//! `verus!` may appear only in the crates the Verus job verifies ([`PROVED`]).
+//! In those crates a condition could give cargo code that Verus never sees,
+//! so `cfg`, `cfg_attr` and `verus_keep_ghost` may appear only in the forms
+//! [`FORMS`], [`GHOST`] and [`IMPORT`] spell out. Every other use fails, in
+//! any position, also as `cfg!` and in a macro body.
+//!
+//! These rules read tokens and syntax. They do not resolve names or expand
+//! macros, so they catch mistakes and the direct ways around the two tools;
+//! they do not prove that cargo and Verus build the same program.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -40,11 +50,10 @@ use std::{
     process::{Command, ExitCode},
 };
 
-use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
+use proc_macro2::{Group, TokenStream, TokenTree};
 use serde_json::Value;
 use syn::{
-    Attribute, ImplItemMacro, ItemMacro, ItemUse, Macro, Signature, TraitItemMacro, UseRename,
-    UseTree, visit::Visit,
+    Attribute, ImplItemMacro, ItemMacro, Macro, Signature, TraitItemMacro, UseRename, visit::Visit,
 };
 use verus_syn::{FnMode, visit::Visit as _};
 
@@ -73,9 +82,11 @@ fn allowed(name: &proc_macro2::Ident) -> Option<Option<&'static str>> {
 
 /// Words that mark code or facts Verus takes on trust: `#[verifier::external]`
 /// and its relatives, the external specification forms, assumed termination,
-/// axioms, `admit()` and `assume(..)`. They are rejected anywhere in a `verus!`
-/// block and in every attribute.
-const HOLES: [&str; 13] = [
+/// axioms, `admit()` and `assume(..)`, `#[automatically_derived]` (Verus skips
+/// the impl it marks), `verus::internal(..)`, and `assume_new`, which makes a
+/// ghost or tracked value from nothing. They are rejected anywhere in a
+/// `verus!` block and in every attribute.
+const HOLES: [&str; 17] = [
     "external",
     "external_body",
     "external_derive",
@@ -89,10 +100,44 @@ const HOLES: [&str; 13] = [
     "axiom",
     "admit",
     "assume",
+    "assume_new",
+    "assume_new_fallback",
+    "automatically_derived",
+    "internal",
 ];
 
-/// The condition Verus builds with and cargo does not.
-const FLAG: &str = "verus_keep_ghost";
+/// The `src` trees of the crates the Verus job verifies, as
+/// `formal/check-verus.py` lists them.
+const PROVED: [&str; 3] = [
+    "crates/types/src/",
+    "crates/daira/src/",
+    "crates/checker/src/",
+];
+
+/// Words a proved crate may use only inside [`FORMS`], [`GHOST`] and
+/// [`IMPORT`]. `verus_keep_ghost` is the condition Verus builds with and
+/// cargo does not.
+const CONDITIONS: [&str; 3] = ["cfg", "cfg_attr", "verus_keep_ghost"];
+
+/// The attributes with a condition that a proved crate may use anywhere, as
+/// [`spelled`] writes them. None can remove or replace code under Verus.
+const FORMS: [&str; 5] = [
+    "cfg ( test )",
+    "cfg_attr ( not ( test ) , no_std )",
+    "cfg_attr ( verus_keep_ghost , derive ( Structural ) )",
+    "cfg_attr ( verus_keep_ghost , verifier : : opaque )",
+    "cfg_attr ( verus_keep_ghost , verifier : : rlimit ( # ) )",
+];
+
+/// Allowed on an item that opens with one of [`GHOST_ITEMS`]: an import or a
+/// type that only Verus sees.
+const GHOST: &str = "cfg ( verus_keep_ghost )";
+const GHOST_ITEMS: [&str; 4] = ["use", "struct", "enum", "type"];
+
+/// Allowed on [`VERUS_IMPORT`] alone: Verus has `verus!` built in, so only
+/// cargo needs the import.
+const IMPORT: &str = "cfg ( not ( verus_keep_ghost ) )";
+const VERUS_IMPORT: &str = "use verus_builtin_macros : : verus ;";
 
 /// Target kinds cargo-mutants mutates (`should_mutate_target`).
 const KINDS: [&str; 7] = [
@@ -115,8 +160,8 @@ const UNSAFE: &str = "an unsafe fn: cargo-mutants does not mutate it";
 const PATH: &str = "a path attribute: it can move a module outside the scanned src trees";
 const MACRO: &str = "a macro in item position: cargo-mutants does not mutate macro bodies \
      (list it in gate-scan's MACROS if that is intended)";
-const ALIAS: &str = "a name from gate-scan's MACROS given to an import, or to a macro \
-     defined outside the file MACROS names";
+const ALIAS: &str = "an import that renames a macro to or from a name in gate-scan's MACROS, \
+     or a macro of such a name defined outside the file MACROS names";
 const LOCAL: &str = "a macro_rules! that gate-scan's MACROS does not name: cargo-mutants does \
      not mutate what it expands to";
 const INCLUDE: &str = "include!: cargo-mutants does not read the file it pastes in";
@@ -127,8 +172,13 @@ const HOLE: &str = "a word from gate-scan's HOLES: it marks code or a fact Verus
 const NO_ENSURES: &str = "an exec fn inside verus! without ensures: neither cargo-mutants nor Verus \
      tests what it computes (give it an ensures clause, or move it out of verus!)";
 const UNREAD: &str = "a verus! block Verus's parser cannot read, so its fns cannot be checked";
-const GHOST: &str = "verus_keep_ghost outside cfg(verus_keep_ghost) and \
-     cfg_attr(verus_keep_ghost, ..): it can give cargo code that Verus never sees";
+const CONDITION: &str = "cfg, cfg_attr or verus_keep_ghost outside the forms gate-scan allows \
+     in a crate Verus verifies: a condition can give cargo code that Verus never sees \
+     (see FORMS, GHOST and IMPORT in gate-scan)";
+const UNPROVED: &str = "verus! outside the crates the Verus job verifies (gate-scan's PROVED): \
+     nothing would check it";
+const INNER: &str = "a macro in item position, or a mod without a body, inside verus!: \
+     neither cargo-mutants nor gate-scan reads what it brings in";
 const NO_FORBID: &str = "a target root without #![forbid(unsafe_code)]";
 const OUTSIDE: &str = "a lib or bin target outside its package's src: cargo-mutants mutates it, \
      but gate-scan does not read it";
@@ -173,24 +223,61 @@ fn assigns(tokens: TokenStream, ident: &str) -> bool {
     false
 }
 
-/// True if `name(args)` is an attribute that only adds something for Verus:
-/// `cfg(verus_keep_ghost)`, or `cfg_attr(verus_keep_ghost, ..)` with no `cfg`
-/// in what it adds.
-fn ghost_only(name: &str, args: TokenStream) -> bool {
-    let args: Vec<_> = args.into_iter().collect();
-    let flag = |t: &TokenTree| matches!(t, TokenTree::Ident(i) if i == FLAG);
-    match (name, &args[..]) {
-        ("cfg", [only]) => flag(only),
-        ("cfg_attr", [first, TokenTree::Punct(comma), added @ ..]) => {
-            flag(first) && comma.as_char() == ',' && !names(added.iter().cloned().collect(), "cfg")
+/// `tokens` as text: one space between tokens, every punctuation character
+/// on its own, and `#` for a literal.
+fn spelled(tokens: impl IntoIterator<Item = TokenTree>) -> String {
+    let mut out = Vec::new();
+    for t in tokens {
+        out.push(match t {
+            TokenTree::Group(g) => format!("( {} )", spelled(g.stream())),
+            TokenTree::Literal(_) => "#".to_string(),
+            t => t.to_string(),
+        });
+    }
+    out.join(" ")
+}
+
+/// The word that opens the item starting at `tokens`, after its attributes
+/// and a `pub`.
+fn keyword(mut tokens: &[TokenTree]) -> Option<String> {
+    loop {
+        tokens = match tokens {
+            [TokenTree::Punct(p), TokenTree::Group(_), rest @ ..] if p.as_char() == '#' => rest,
+            [TokenTree::Ident(i), rest @ ..] if i == "pub" => rest,
+            [TokenTree::Ident(i), ..] => return Some(i.to_string()),
+            _ => return None,
         }
-        _ => false,
     }
 }
 
-/// `import` is true on `use verus_builtin_macros::verus;`, the one item that
-/// may be built for cargo alone.
-fn attribute(attr: &Attribute, import: bool) -> Option<&'static str> {
+/// True if `attr`, the bracketed part of an attribute, is a condition a
+/// proved crate may put before `after`.
+fn permitted(attr: &Group, after: &[TokenTree]) -> bool {
+    let form = spelled(attr.stream());
+    let import = spelled(after.iter().take(6).cloned());
+    FORMS.iter().any(|f| form == *f)
+        || (form == GHOST && keyword(after).is_some_and(|k| GHOST_ITEMS.iter().any(|g| k == *g)))
+        || (form == IMPORT && import == VERUS_IMPORT)
+}
+
+/// Flags every one of [`CONDITIONS`] in `tokens`, at any depth, that is not
+/// inside a [`permitted`] attribute.
+fn conditions(tokens: TokenStream, found: &mut Vec<Finding>) {
+    let tokens: Vec<_> = tokens.into_iter().collect();
+    for (i, t) in tokens.iter().enumerate() {
+        match t {
+            TokenTree::Ident(id) if CONDITIONS.iter().any(|c| id == c) => {
+                found.push((id.span().start().line, CONDITION));
+            }
+            TokenTree::Group(g) if !permitted(g, &tokens[i + 1..]) => {
+                conditions(g.stream(), found);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn attribute(attr: &Attribute) -> Option<&'static str> {
     let path = attr.path();
     let last = path.segments.last()?;
     if last.ident == "test" && path.segments.len() > 1 {
@@ -210,12 +297,6 @@ fn attribute(attr: &Attribute, import: bool) -> Option<&'static str> {
     if HOLES.iter().any(trusted) {
         return Some(HOLE);
     }
-    let adds = path
-        .get_ident()
-        .is_some_and(|name| ghost_only(&name.to_string(), tokens.clone()));
-    if names(tokens, FLAG) && !adds && !import {
-        return Some(GHOST);
-    }
     None
 }
 
@@ -223,8 +304,8 @@ struct Scan<'f> {
     /// The file's path from the workspace root.
     file: &'f str,
     found: Vec<Finding>,
-    /// True inside `use verus_builtin_macros::verus;`.
-    import: bool,
+    /// True in a crate the Verus job verifies.
+    proved: bool,
 }
 
 /// True if `mac` is an `include!`.
@@ -297,6 +378,25 @@ impl<'ast> verus_syn::visit::Visit<'ast> for Contracts<'_> {
         }
         verus_syn::visit::visit_signature(self, sig);
     }
+
+    fn visit_item_macro(&mut self, item: &'ast verus_syn::ItemMacro) {
+        self.0.push((item.mac.bang_token.span.start().line, INNER));
+    }
+
+    fn visit_impl_item_macro(&mut self, item: &'ast verus_syn::ImplItemMacro) {
+        self.0.push((item.mac.bang_token.span.start().line, INNER));
+    }
+
+    fn visit_trait_item_macro(&mut self, item: &'ast verus_syn::TraitItemMacro) {
+        self.0.push((item.mac.bang_token.span.start().line, INNER));
+    }
+
+    fn visit_item_mod(&mut self, item: &'ast verus_syn::ItemMod) {
+        if item.content.is_none() {
+            self.0.push((item.mod_token.span.start().line, INNER));
+        }
+        verus_syn::visit::visit_item_mod(self, item);
+    }
 }
 
 impl Scan<'_> {
@@ -311,34 +411,18 @@ impl Scan<'_> {
 
     /// A `verus!` block: its words, then its fns.
     fn verus(&mut self, block: TokenStream) {
-        self.words(block.clone(), false);
+        self.words(block.clone());
         self.contracts(block);
     }
 
-    /// Flags [`HOLES`], and `verus_keep_ghost` unless `ghost`: that is,
-    /// outside an attribute that only adds something for Verus.
-    fn words(&mut self, tokens: TokenStream, ghost: bool) {
+    /// Flags [`HOLES`], at any depth.
+    fn words(&mut self, tokens: TokenStream) {
         for t in tokens {
             match t {
-                TokenTree::Ident(id) => {
-                    if HOLES.iter().any(|h| id == h) {
-                        self.found.push((id.span().start().line, HOLE));
-                    }
-                    if id == FLAG && !ghost {
-                        self.found.push((id.span().start().line, GHOST));
-                    }
+                TokenTree::Ident(id) if HOLES.iter().any(|h| id == h) => {
+                    self.found.push((id.span().start().line, HOLE));
                 }
-                TokenTree::Group(g) => {
-                    let inner: Vec<_> = g.stream().into_iter().collect();
-                    let adds = match &inner[..] {
-                        [TokenTree::Ident(name), TokenTree::Group(args)] => {
-                            g.delimiter() == Delimiter::Bracket
-                                && ghost_only(&name.to_string(), args.stream())
-                        }
-                        _ => false,
-                    };
-                    self.words(g.stream(), ghost || adds);
-                }
+                TokenTree::Group(g) => self.words(g.stream()),
                 _ => {}
             }
         }
@@ -361,7 +445,7 @@ impl Scan<'_> {
 
 impl<'ast> Visit<'ast> for Scan<'_> {
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
-        if let Some(what) = attribute(attr, self.import) {
+        if let Some(what) = attribute(attr) {
             self.found.push((attr.pound_token.span.start().line, what));
         }
         syn::visit::visit_attribute(self, attr);
@@ -378,14 +462,18 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if includes(mac) {
             self.found.push((mac.bang_token.span.start().line, INCLUDE));
         }
+        let mut inner = Vec::new();
         if mac.path.segments.last().is_some_and(|s| s.ident == "verus") {
-            self.verus(mac.tokens.clone());
+            inner.push(mac.tokens.clone());
         } else {
-            let mut inner = Vec::new();
             blocks(mac.tokens.clone(), &mut inner);
-            for block in inner {
-                self.verus(block);
-            }
+        }
+        if !inner.is_empty() && !self.proved {
+            self.found
+                .push((mac.bang_token.span.start().line, UNPROVED));
+        }
+        for block in inner {
+            self.verus(block);
         }
         syn::visit::visit_macro(self, mac);
     }
@@ -412,14 +500,6 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     fn visit_trait_item_macro(&mut self, item: &'ast TraitItemMacro) {
         self.invocation(&item.mac);
         syn::visit::visit_trait_item_macro(self, item);
-    }
-
-    fn visit_item_use(&mut self, item: &'ast ItemUse) {
-        self.import = matches!(&item.tree, UseTree::Path(from)
-            if from.ident == "verus_builtin_macros"
-                && matches!(&*from.tree, UseTree::Name(name) if name.ident == "verus"));
-        syn::visit::visit_item_use(self, item);
-        self.import = false;
     }
 
     fn visit_use_rename(&mut self, rename: &'ast UseRename) {
@@ -451,12 +531,16 @@ fn scan(source: &str, file: &str, root: bool) -> Result<Vec<Finding>, syn::Error
     let mut scan = Scan {
         file,
         found: Vec::new(),
-        import: false,
+        proved: PROVED.iter().any(|src| file.starts_with(src)),
     };
     if root && !forbids_unsafe(&tree) {
         scan.found.push((1, NO_FORBID));
     }
-    raw(syn::parse_str(source)?, &mut scan.found);
+    let tokens: TokenStream = syn::parse_str(source)?;
+    raw(tokens.clone(), &mut scan.found);
+    if scan.proved {
+        conditions(tokens, &mut scan.found);
+    }
     scan.visit_file(&tree);
     scan.found.sort_unstable();
     Ok(scan.found)
@@ -621,8 +705,14 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
+    /// Scans `source` as a file of a crate Verus does not verify.
     fn lines(source: &str) -> Vec<Finding> {
         scan(source, "a.rs", false).unwrap()
+    }
+
+    /// Scans `source` as a file of a crate Verus verifies.
+    fn proved(source: &str) -> Vec<Finding> {
+        scan(source, "crates/checker/src/a.rs", false).unwrap()
     }
 
     #[test]
@@ -640,7 +730,8 @@ mod tests {
             #[doc = "mutants"]
             #[cfg_attr(verus_keep_ghost, verifier::opaque)]
             pub fn g() -> &'static str { include_str!("lib.rs") }
-            verus! { pub fn h() -> (r: u8) ensures r == 1 { 1 } spec fn s() -> u8 { 1 } }
+            #[cfg(windows)]
+            pub fn w() -> bool { cfg!(verus_keep_ghost) }
             unit_atoms! { Watad { } }
             pub fn k() -> Vec<u8> { vec![keep!(1)] }
             use std::path::Path as P;
@@ -735,7 +826,7 @@ macro_rules! m { ($n:ident) => { verus! { fn $n() {} } } }
 macro_rules! n { ($($v:ident => $e:expr),*) => { verus! { fn fine(x: u8) -> (r: u8) ensures r == x { match x { $($v => $e,)* } } } other! { fn plain() {} } } }
 ";
         assert_eq!(
-            lines(source),
+            proved(source),
             [
                 (5, NO_ENSURES),
                 (8, NO_ENSURES),
@@ -771,17 +862,70 @@ macro_rules! n { ($($v:ident => $e:expr),*) => { verus! { fn fine(x: u8) -> (r: 
             "verus! { axiom fn a() ensures true; }",
             "verus! { proof fn p() { admit(); } }",
             "verus! { proof fn p() { assume(false); } }",
+            "verus! { proof fn p() { let tracked t = Tracked::<T>::assume_new(); } }",
+            "verus! { proof fn p() { let ghost g = Ghost::assume_new_fallback(|| 1u8); } }",
+            "verus! { #[automatically_derived] impl Eq for S {} }",
+            "verus! { #[verus::internal(external_trait_blanket)] impl T for S {} }",
+        ] {
+            assert_eq!(proved(source), [(1, HOLE)], "{source}");
+        }
+        for source in [
             "#[verifier::external_body] fn f() {}",
             "#[verifier(external)] fn f() {}",
             "#[cfg_attr(verus_keep_ghost, verifier::external)] mod m;",
+            "#[automatically_derived] impl Eq for S {}",
         ] {
             assert_eq!(lines(source), [(1, HOLE)], "{source}");
         }
     }
 
     #[test]
-    fn verus_keep_ghost_may_only_add_code_for_verus() {
-        let adds = "\
+    fn verus_code_brings_nothing_in_unread() {
+        let source = "\
+verus! {
+keep! { pub fn shipped(x: u8) -> u8 { x } }
+impl S { keep! { fn i() {} } }
+trait T { keep! { fn j() {} } }
+mod gone;
+mod here { fn bad() {} }
+macro_rules! local { () => {} }
+}
+";
+        assert_eq!(
+            proved(source),
+            [
+                (2, INNER),
+                (3, INNER),
+                (4, INNER),
+                (5, INNER),
+                (6, NO_ENSURES),
+                (7, INNER),
+            ]
+        );
+    }
+
+    #[test]
+    fn verus_belongs_in_the_crates_verus_verifies() {
+        let source =
+            "verus! { pub fn h() -> (r: u8) ensures r == 1 { 1 } spec fn s() -> u8 { 1 } }";
+        assert_eq!(proved(source), []);
+        assert_eq!(lines(source), [(1, UNPROVED)]);
+        let nested = "pub fn f() { keep!(verus! { spec fn s() -> u8 { 1 } }); }";
+        assert_eq!(proved(nested), []);
+        assert_eq!(lines(nested), [(1, UNPROVED)]);
+        // The Verus job reads its crates from this list.
+        let script = include_str!("../../../formal/check-verus.py");
+        for src in PROVED {
+            let name = src.strip_prefix("crates/").unwrap();
+            let name = name.strip_suffix("/src/").unwrap();
+            assert!(script.contains(&format!("(\"{name}\", [")), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_proved_crate_uses_conditions_only_in_the_listed_forms() {
+        let listed = "\
+#![cfg_attr(not(test), no_std)]
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
 #[cfg(verus_keep_ghost)]
@@ -790,38 +934,68 @@ use vstd::prelude::*;
 pub struct S;
 verus! {
 #[cfg(verus_keep_ghost)]
+/// Only Verus sees this.
+#[derive(Clone)]
 pub struct Ghostly { pub x: u8 }
+#[cfg(verus_keep_ghost)] enum E { A }
+#[cfg(verus_keep_ghost)] type T = u8;
 #[cfg_attr(verus_keep_ghost, verifier::opaque)]
 pub open spec fn s() -> bool { true }
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(105))]
+proof fn p() {}
 }
+#[cfg(test)]
+mod tests { use super::*; }
 ";
-        assert_eq!(lines(adds), []);
-        let hides = "\
+        assert_eq!(proved(listed), []);
+        let other = "\
 #[cfg(not(verus_keep_ghost))] pub fn shipped() -> u8 { 0 }
 #[cfg(not(verus_keep_ghost))] use other::verus;
 #[cfg(not(verus_keep_ghost))] use verus_builtin_macros::other;
-#[cfg_attr(verus_keep_ghost, cfg(any()))] pub fn gone() {}
-#[cfg_attr(test, cfg_attr(verus_keep_ghost, inline))] pub fn odd() {}
-#[cfg(any(verus_keep_ghost))] pub fn any() {}
-use verus_builtin_macros::verus;
-#[cfg(not(verus_keep_ghost))] pub fn after_the_import() {}
+#[cfg(verus_keep_ghost)] pub fn twin() -> u8 { 1 }
+#[cfg(verus_keep_ghost)] mod only;
+#[cfg(verus_keep_ghost)] impl S {}
+#[cfg_attr(verus_keep_ghost, test)] pub fn gone() {}
+#[cfg_attr(verus_keep_ghost, derive(Structural), test)] pub struct Two;
+#[cfg_attr(verus_keep_ghost, derive(Clone))] pub struct Other;
+#[cfg_attr(verus_keep_ghost, path = \"proved.rs\")] mod imp;
+#[cfg(not(verus_only))] pub fn sibling() {}
+#[cfg(windows)] pub fn os() {}
+#[cfg(windows)] struct W;
+#[cfg(windows)] use verus_builtin_macros::verus;
+#[cfg(any(test))] pub fn any() {}
+pub fn body() -> bool { cfg!(verus_keep_ghost_body) }
+#[cfg_attr(test, inline)] pub fn odd() {}
+pub fn stmt() -> u8 { let x = 2; #[cfg(verus_keep_ghost)] let x = 1; x }
 verus! {
 #[cfg(not(verus_keep_ghost))] pub fn f() -> (r: u8) ensures r == 1 { 2 }
 pub fn g() -> (r: bool) ensures r { cfg!(verus_keep_ghost) }
-#[cfg_attr(verus_keep_ghost, cfg(any()))] pub fn h() ensures true {}
-pub fn k() ensures true { keep(cfg(verus_keep_ghost)); }
+pub fn k() -> (r: u8) ensures r == 1 { let x: u8 = 2; #[cfg(verus_keep_ghost)] let x: u8 = 1; x }
 }
+pub fn m() { keep!(#[cfg(verus_keep_ghost)] ![x] struct S;); }
+use verus_builtin_macros::verus;
+#[cfg(not(verus_keep_ghost))] pub fn after_the_import() {}
+pub fn clean() -> u8 { 1 }
 ";
+        let found = proved(other);
+        let count = |line| found.iter().filter(|f| **f == (line, CONDITION)).count();
+        let counts: Vec<_> = (1..=27).map(count).collect();
         assert_eq!(
-            lines(hides),
-            [1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 13].map(|line| (line, GHOST))
+            counts,
+            [
+                2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 0, 2, 2, 2, 0, 2, 0, 2, 0
+            ]
         );
+        let rest: Vec<_> = found.iter().filter(|f| f.1 != CONDITION).collect();
+        assert_eq!(rest, [&(10, PATH)]);
+        // Outside the proved crates, conditions are not this tool's business.
+        assert_eq!(lines("#[cfg(windows)] pub fn os() {}"), []);
     }
 
     #[test]
     fn a_verus_block_the_parser_cannot_read_is_flagged() {
         let source = "pub fn f() {}\nverus! { fn fn }";
-        assert_eq!(lines(source), [(2, UNREAD)]);
+        assert_eq!(proved(source), [(2, UNREAD)]);
     }
 
     #[test]
