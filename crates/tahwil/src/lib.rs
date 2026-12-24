@@ -26,7 +26,7 @@
 //! No `unwrap`/`panic` on any input: every entry point returns `Result`.
 #![forbid(unsafe_code)]
 
-use watad_types::{Beat, Foot, Role};
+use watad_types::{Beat, Foot};
 pub mod program;
 
 pub use watad_checker::named::{Change, Illa, IllaKind, LetterPos, Operation, Precondition, Zihaf};
@@ -96,21 +96,6 @@ impl CompoundZihaf {
             CompoundZihaf::Naqs => "النَّقْص",
         }
     }
-}
-
-/// A three-valued answer to "may this عِلَّة apply here?".
-///
-/// Unknown source scope never becomes a permissive default. Current named
-/// mechanics are resolved; profile permissions still carry independent unknown
-/// and unsupported states. This coarse role gate is not a complete meter profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum IllaScope {
-    /// The sources permit it in this position.
-    Allowed,
-    /// The sources forbid it in this position.
-    Forbidden,
-    /// The sources do not yet decide this combination.
-    Unknown,
 }
 
 // ---------------------------------------------------------------------------
@@ -442,8 +427,7 @@ fn illa_rule_error(illa: &'static str, min_len: usize, len: usize, err: RuleErro
 /// **Raw, non-validating mechanics.** It checks the structural precondition of
 /// the particular عِلَّة against the foot's final unit, but it receives no
 /// position, meter, form or profile: it cannot decide whether an عِلَّة is legal
-/// in this context (that is [`may_carry_illa`] plus a profile decision). Callers
-/// that need legal application must go through a legality boundary (Phase 1).
+/// in this context: the profile kernel decides that from compiled scopes.
 ///
 /// Mechanical rules (from `spec/transformations.md` §4):
 /// `Tarfil`/`Tadhyil`/`Tasbigh` append `/0`, `0`, `0` to the stated final unit;
@@ -620,35 +604,6 @@ const SABAB_KHAFIF_BEATS: &[Beat] = watad_types::Unit::S.beats();
 /// All positions reachable by a simple زحاف, for exhaustive tests.
 pub fn simple_target_positions() -> &'static [LetterPos] {
     &LetterPos::ALL
-}
-
-/// The scope of an عِلَّة in a given foot position, per the sources.
-///
-/// Kharm requires the initial position. Other named illa require an endpoint.
-/// This coarse role API cannot express simultaneous initial/terminal flags
-/// (a one-foot form). It is not the legality gate: the profile kernel decides
-/// illa position from compiled scopes.
-pub const fn illa_scope(role: Role, illa: Illa) -> IllaScope {
-    if matches!(illa, Illa::Kharm) {
-        if matches!(role, Role::Ibtida) {
-            IllaScope::Allowed
-        } else {
-            IllaScope::Forbidden
-        }
-    } else if role.may_carry_illa() || illa.may_occur_in_hashw() {
-        IllaScope::Allowed
-    } else {
-        IllaScope::Forbidden
-    }
-}
-
-/// [`Role`] gate for the عِلَل: true only when [`illa_scope`] is
-/// [`IllaScope::Allowed`].
-///
-/// Unresolved عِلَل return `false` here; use [`illa_scope`] when the distinction
-/// between "forbidden" and "not yet decided" matters.
-pub const fn may_carry_illa(role: Role, illa: Illa) -> bool {
-    matches!(illa_scope(role, illa), IllaScope::Allowed)
 }
 
 #[cfg(test)]
@@ -834,30 +789,5 @@ mod tests {
             apply_compound(&beats_of(Foot::FA_ILATUN_MAFRUQ), CompoundZihaf::Khabl),
             Err(ZihafError::Precondition { .. })
         ));
-    }
-
-    #[test]
-    fn illa_scope_is_tri_state_and_not_permissive_by_default() {
-        // A decided عِلَّة: allowed at العروض/الضرب, forbidden in الحشو.
-        assert_eq!(illa_scope(Role::Arud, Illa::Qat), IllaScope::Allowed);
-        assert_eq!(illa_scope(Role::Darb, Illa::Qat), IllaScope::Allowed);
-        assert_eq!(illa_scope(Role::Ibtida, Illa::Qat), IllaScope::Forbidden);
-        assert_eq!(illa_scope(Role::Hashw, Illa::Qat), IllaScope::Forbidden);
-        assert!(may_carry_illa(Role::Darb, Illa::Qat));
-        assert!(!may_carry_illa(Role::Hashw, Illa::Qat));
-
-        // Newly resolved terminal recipes remain confined to endpoints.
-        for illa in [Illa::Batr, Illa::Qasr] {
-            assert!(illa.has_mechanical_rule());
-            for role in [Role::Ibtida, Role::Hashw, Role::Arud, Role::Darb] {
-                assert_eq!(
-                    may_carry_illa(role, illa),
-                    matches!(role, Role::Arud | Role::Darb)
-                );
-            }
-        }
-        assert!(may_carry_illa(Role::Ibtida, Illa::Kharm));
-        assert!(!may_carry_illa(Role::Hashw, Illa::Kharm));
-        assert!(!may_carry_illa(Role::Darb, Illa::Kharm));
     }
 }

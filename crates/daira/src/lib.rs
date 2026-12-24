@@ -772,26 +772,6 @@ impl TerminalRole {
     }
 }
 
-/// Positional facts about a foot within a hemistich form.
-///
-/// A structural view, not a legality decision: it records where the foot sits,
-/// not what operations it permits. Verse context and poem position are supplied
-/// through the profile recognition APIs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PositionContext {
-    /// 0-based index of the foot in the hemistich.
-    pub foot_index: usize,
-    /// Number of feet in the hemistich.
-    pub foot_count: usize,
-    /// True when this is the first foot (الابتداء).
-    pub is_initial: bool,
-    /// The terminal role when this is the terminal foot, else `None`.
-    ///
-    /// A one-foot form is both initial and terminal: `is_initial` is true *and*
-    /// `endpoint` is `Some(..)`.
-    pub endpoint: Option<TerminalRole>,
-}
-
 /// A meter form: rotation words × repetitions, plus a terminal shape.
 ///
 /// Generated structure — [`MeterForm::foot_at`] and [`MeterForm::unit_at`]
@@ -1009,29 +989,6 @@ impl MeterForm {
     /// (`watad-tahwil::apply_illa` at [`Role::Arud`] / [`Role::Darb`]).
     pub fn terminal_hook(&self) -> usize {
         self.foot_count() - 1
-    }
-
-    /// The positional context of foot `i`, or `None` when `i` is out of range.
-    ///
-    /// `endpoint` supplies the terminal role to report when `i` is the terminal
-    /// foot; it is ignored for non-terminal feet. Unlike [`Self::role_at`], this
-    /// keeps `is_initial` and `endpoint` as separate facts, so a one-foot form
-    /// reports both.
-    pub fn position_context(
-        &self,
-        i: usize,
-        endpoint: Option<TerminalRole>,
-    ) -> Option<PositionContext> {
-        if i >= self.foot_count() {
-            return None;
-        }
-        let is_terminal = self.is_terminal(i);
-        Some(PositionContext {
-            foot_index: i,
-            foot_count: self.foot_count(),
-            is_initial: self.is_initial(i),
-            endpoint: if is_terminal { endpoint } else { None },
-        })
     }
 }
 
@@ -1484,69 +1441,6 @@ mod tests {
             TerminalRole::try_from_role(Role::Darb),
             Some(TerminalRole::Darb)
         );
-    }
-
-    #[test]
-    fn position_context_separates_initial_and_endpoint() {
-        let form = MeterForm::new(
-            &[(CircleId::Mukhtalif, 0, 1), (CircleId::Mujtalab, 2, 1)],
-            TerminalShape::Tamam,
-        )
-        .unwrap();
-        assert_eq!(
-            form.position_context(0, Some(TerminalRole::Darb)),
-            Some(PositionContext {
-                foot_index: 0,
-                foot_count: 3,
-                is_initial: true,
-                endpoint: None,
-            })
-        );
-        assert_eq!(
-            form.position_context(1, Some(TerminalRole::Darb)),
-            Some(PositionContext {
-                foot_index: 1,
-                foot_count: 3,
-                is_initial: false,
-                endpoint: None,
-            })
-        );
-        assert_eq!(
-            form.position_context(2, Some(TerminalRole::Darb)),
-            Some(PositionContext {
-                foot_index: 2,
-                foot_count: 3,
-                is_initial: false,
-                endpoint: Some(TerminalRole::Darb),
-            })
-        );
-        // Out-of-range indices are rejected.
-        assert_eq!(form.position_context(3, Some(TerminalRole::Darb)), None);
-        assert_eq!(form.position_context(usize::MAX, None), None);
-    }
-
-    #[test]
-    fn one_foot_position_context_carries_both_facts() {
-        let mut single = None;
-        'outer: for c in 0..5 {
-            let circle = Circle::of(CircleId::from_id(c));
-            for rot in 0..circle.period() {
-                if let Ok(form) = MeterForm::new(&[(circle.id(), rot, 1)], TerminalShape::Tamam)
-                    && form.foot_count() == 1
-                {
-                    single = Some(form);
-                    break 'outer;
-                }
-            }
-        }
-        let form = single.expect("some rotation yields a single-foot form");
-        let ctx = form
-            .position_context(0, Some(TerminalRole::Arud))
-            .expect("in-range");
-        assert!(ctx.is_initial);
-        assert_eq!(ctx.endpoint, Some(TerminalRole::Arud));
-        // No endpoint supplied leaves the terminal fact unset, not invented.
-        assert_eq!(form.position_context(0, None).unwrap().endpoint, None);
     }
 
     #[test]

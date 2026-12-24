@@ -814,11 +814,6 @@ impl Role {
         self.id() == other.id()
     }
 
-    /// True for العروض and الضرب — the positions where a عِلَّة may apply.
-    pub const fn may_carry_illa(self) -> bool {
-        matches!(self, Role::Arud | Role::Darb)
-    }
-
     /// Classical Arabic name.
     pub const fn name_ar(self) -> &'static str {
         match self {

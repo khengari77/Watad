@@ -29,9 +29,8 @@ transformations; a display label never performs that edit implicitly.
 
 `MeterForm` composes bounded circle segments with a terminal-shape label.
 Its accessors expose actual units and feet. `TerminalRole::{Arud, Darb}`
-identifies a hemistich end. `PositionContext` is a descriptive accessor that
-keeps initial and terminal facts apart, including for a one-foot form; nothing
-downstream relies on it, and the kernel uses its own compiled positions.
+identifies a hemistich end. The kernel decides positions from its own
+compiled `morphology::Position { initial, terminal }`.
 
 ## 4. Mechanical changes — `watad-tahwil`
 
