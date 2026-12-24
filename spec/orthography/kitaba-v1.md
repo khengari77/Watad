@@ -1,41 +1,64 @@
 # الكتابة العروضية, revision 1
 
 This table says which letters of a fully vocalized hemistich are read, and
-whether each is متحرك (`/`) or ساكن (`0`). `watad-kitaba` applies it;
-`crates/kitaba/tests/spec_sync.rs` runs every vector below, so a row here that
-the code does not reproduce fails the build.
+whether each is متحرك (`/`) or ساكن (`0`). `watad-kitaba` applies it.
+`crates/kitaba/tests/spec_sync.rs` runs the tables below against the code:
+the id, name and beat of every rule, the id and name of every choice, every
+vector, every error row and every refused word. The prose around the tables
+is not tested.
 
 The principle is the classical one: «ما ينطق يكتب، ما لا ينطق لا يكتب» [A1],
-and «أن تنظر إلى نفوس الحركات مطلقة، دون أحوالها» [Z1]: the rules ask whether a
-letter moves, not which vowel moves it. Two rules are exceptions and do read
-the vowel: K05 and K15 tell a long vowel from a و or ي after a fatha, and an ا
-after a kasra or damma is never a long vowel.
+and «أن تنظر إلى نفوس الحركات مطلقة، دون أحوالها» [Z1]: the beat of a letter
+depends on whether it moves, not on which vowel moves it. The rules still
+read the vowel to decide what an unmarked letter is:
+
+- a و after a damma and a ي after a kasra are long vowels (K15); after a
+  fatha they are not (K16);
+- an ا after a kasra or damma is never a long vowel;
+- the dagger alif is read only on a letter with a fatha or with no vowel;
+- the لام of the article is recognised after لِ and لَ only (K11).
 
 ## What this revision covers
 
-Input is one hemistich, vocalized as it is recited. Not covered, and reported
-as an error or listed under Limits:
+Input is one hemistich, vocalized as it is recited. Not covered:
 
-- words read with a letter that is not written, or written with a letter that
-  is not read (هذا، ذلك، لكن، الله، عمرو، مائة) [A2]: the next revision's
-  lexical table;
-- the poet's licences (صلة هاء الضمير, ميم الجمع, صرف الممنوع and the rest);
-- text with missing marks.
+- **Words whose spelling does not show how they are read.** هذا، ذلك، لكن and
+  الله are read with an ا that is not written [A2]; عمرو [A5] and أولئك [Q1]
+  are written with a و that is not read. The words listed under Refused
+  words are errors, so that none of them is read wrongly in silence. The
+  lexical table of the next revision will read them.
+- **The poet's licences:** dropping صلة هاء الضمير [F2], lengthening ميم
+  الجمع, صرف الممنوع and the rest.
+- **A verse whose halves share a word** (المدوَّر), and a verse recited
+  without a pause between its halves.
+- **Text with missing marks.**
 
 ## Input
 
 - Letters: U+0621–U+063A, U+0641–U+064A and ٱ (U+0671), in NFC.
 - Marks: fatha, damma, kasra, sukun, shadda, the three tanwin, and the dagger
   alif (U+0670). A mark belongs to the letter before it.
-- Spaces separate words. The tatweel (U+0640) is skipped. Any other character
-  is an error.
-- Tanwin fath may sit on the letter (كتابًا) or on its ا or ى (كتاباً).
+- A space (U+0020) separates words. The tatweel (U+0640) is skipped. Any
+  other character is an error, including a tab and a line break.
+- Tanwin fath may sit on the letter (كتابًا) or on its ا or ى (كتاباً، فتىً),
+  and the letter may also keep its fatha (كتابَاً).
+- همزة القطع must be written (أ، إ، آ). An ا that opens a word is always read
+  as همزة الوصل.
+- The rhyme word must be vocalized as it is recited: a tanwin that is written
+  is read as a nun.
 
 Every متحرك letter must carry its vowel, with two exceptions: إ, and the letter
 before an ا or ى. A letter with no mark is otherwise a long vowel, a silent
-letter, or the ساكن letter after همزة الوصل. A و ف ب ك ل or أ that opens a
-word must carry its mark when an ا follows that is not the word's last letter,
-because that ا may be همزة الوصل.
+letter, or the ساكن letter after همزة الوصل. One of أ و ف ب ك ل at the front
+of a word, alone or after others of them, must carry its mark when an ا
+follows that is not the word's last letter, because that ا may be همزة الوصل.
+
+An unmarked و before an ا that ends the word is the و of the plural (K05 or
+K16, with K14): دَعَوا is read as دَعَوْا. The dual دَعَوَا needs its fatha.
+
+Printed vocalization often leaves out more than this: the vowel before a long
+vowel (يَقولُ), the sukun, or the hamza. Such text is outside this contract.
+Much of it is rejected, and some of it is read wrongly without an error.
 
 ## Rules
 
@@ -54,13 +77,14 @@ adopts; no source is claimed for it.
 | K08 | Dagger | `0` | The dagger alif, after its letter. On a و, ي or ى with no other mark, the letter itself is not read. | - |
 | K09 | WaslSpoken | `/` | همزة الوصل as the first letter of the hemistich. | [A3] [S1] |
 | K10 | WaslDropped | none | همزة الوصل anywhere else. | [A3] [Z1] |
-| K11 | Still | `0` | An unmarked letter after همزة الوصل, and the unmarked لام of the article after لِ or لَ. | [A4] |
+| K11 | Still | `0` | An unmarked letter after همزة الوصل, and the unmarked لام of the article after لِ or لَ. | [A3] [A4] |
 | K12 | Assimilated | none | That لام when the next letter is doubled. | [A4] |
 | K13 | Seat | none | The ا or ى after tanwin fath. | [A1] |
 | K14 | Fariqa | none | The ا that ends a word after a ساكن و (قالوا، دعَوْا). | [A1] |
 | K15 | Shortened | none | A long vowel that ends a word, before همزة الوصل. | [A5] [F1] |
 | K16 | Joined | `/` | Any other ساكن that ends a word, before همزة الوصل: it takes a vowel. | [F1] |
-| K17 | Saturated | `0` | The last vowel of the hemistich, lengthened (choice C2). | [A2] |
+| K17 | Saturated | `0` | The last vowel of the hemistich, lengthened (choice C2). | [A2] for the rhyme; `-` for the first half |
+| K18 | Sila | `0` | The vowel of هاء الضمير after a متحرك letter, lengthened (choice C3). | [F2] |
 
 همزة الوصل is ٱ, an unmarked ا that opens a word, and an unmarked ا after one or
 more of أ و ف ب ك ل (each with a plain vowel) at the front of a word, when:
@@ -76,15 +100,24 @@ a doubled letter both readings exist, and that is choice C1.
 In K15, a long vowel is an ا or ى, a و after a damma, or a ي after a kasra.
 A و or ي after a fatha falls under K16.
 
+Two ساكن letters may meet only where a doubled letter follows a long vowel
+(دابّة) and at the end of the hemistich. Anywhere else the second is an
+error: the text was not vocalized as these rules expect (يَابْنَ for يَا ابْنَ).
+
 ## Choices
 
 A reading names the option it took at each choice, in text order. Option 0 is
-the default.
+taken when the caller names none.
 
 | Id | Name | Where | Option 0 | Option 1 |
 | --- | --- | --- | --- | --- |
 | C1 | Wasl | An ا that could be همزة الوصل, after a fatha and before a doubled letter. | همزة الوصل (وَاتَّقى) | A long vowel (كَافَّة) |
 | C2 | End | The last letter of the hemistich, when it has a written vowel. | Lengthen it (K17) | Leave it short |
+| C3 | Ha | A ه with a damma or kasra that ends a word, after a متحرك letter, when the next word does not open with همزة الوصل. | Lengthen it (K18) | Leave it short |
+
+C3 cannot tell هاء الضمير from a ه that belongs to the word (شَبَهُ): it is a
+choice for that reason. After a ساكن letter (مِنْهُ، فِيهِ) the ه is read short
+[F2], and lengthening it there is a licence this revision does not offer.
 
 ## Vectors
 
@@ -150,6 +183,29 @@ step, so the rules column also shows the letters that are not read.
 | V55 | فَالٰ | - | `/0/0` | 01 05 06 08 | - |
 | V56 | لَلقَمَرُ | - | `/0///0` | 01 11 01 01 01 17 | End |
 | V57 | قُوى | - | `//0` | 01 06 05 | - |
+| V58 | لَهُ أَيْطَلَا | - | `//0/0//0` | 01 01 18 01 02 01 01 05 | Ha |
+| V59 | لَهُ أَيْطَلَا | 1 | `///0//0` | 01 01 01 02 01 01 05 | Ha |
+| V60 | بِهِ فَتًى | - | `//0//0` | 01 01 18 01 01 04 13 | Ha |
+| V61 | لَهُمْ قَوْلٌ | - | `//0/0/0` | 01 01 02 01 02 01 04 | - |
+| V62 | مِنْهُ قَوْلٌ | - | `/0//0/0` | 01 02 01 01 02 01 04 | - |
+| V63 | لَهُ الْحَمْدُ | - | `//0/0/0` | 01 01 10 02 01 02 01 17 | End |
+| V64 | وَجَّهَ قَوْمًا | - | `/0///0/0` | 01 03 01 01 01 02 01 04 13 | - |
+| V65 | لَهُ | - | `//0` | 01 01 17 | End |
+| V66 | فَاسْمَعْ | - | `/0/0` | 01 10 02 01 02 | - |
+| V67 | أَاسْتَغْفَرْتَ | - | `/0/0/0/0` | 01 10 02 01 02 01 02 01 17 | End |
+| V68 | فِي ٱلْبَيْتِ | - | `/0/0/0` | 01 15 10 02 01 02 01 17 | End |
+| V69 | مِنْ ٱبْنِكَ | - | `//0//0` | 01 16 10 02 01 01 17 | End |
+| V70 | وَٱسْمَعْ | - | `/0/0` | 01 10 02 01 02 | - |
+| V71 | فَتىً | - | `//0` | 01 01 04 13 | - |
+| V72 | كِتَابَاً | - | `//0/0` | 01 01 05 01 04 13 | - |
+| V73 | ابْنَيْ الْعَمِّ | - | `/0//0/0/0` | 09 02 01 16 10 02 01 03 01 17 | End |
+| V74 | إيمَانٌ | - | `/0/0/0` | 06 05 01 05 01 04 | - |
+| V75 | لَٰكِنَّ | - | `/0/0/0` | 01 08 01 03 01 17 | End |
+| V76 | وَلَٰكِنْ | - | `//0/0` | 01 01 08 01 02 | - |
+| V77 | اللَّٰهُ | - | `/0/0/0` | 09 12 03 01 08 01 17 | End |
+| V78 | بِاللَّٰهِ | - | `/0/0/0` | 01 10 12 03 01 08 01 17 | End |
+| V79 | الْأُولَى | - | `/0/0/0` | 09 02 01 05 01 05 | - |
+| V80 | أُولَى | - | `/0/0` | 01 05 01 05 | - |
 
 V01 and V02 are the two hemistichs of امرئ القيس's «قفا نبك»; the profiles of
 `watad-lugha` accept the pair as الطويل and as no other meter
@@ -172,8 +228,8 @@ Position is the index of the character where the error's span starts.
 | E09 | قَلّ | Unmarked | 2 |
 | E10 | قَلّْ | Marks | 2 |
 | E11 | قَلْٰ | Marks | 2 |
-| E12 | عَمْرٌو | Unsupported | 6 |
-| E13 | مِائَةٌ | Unsupported | 2 |
+| E12 | عَمْرٌو | Unsupported | 0 |
+| E13 | مِائَةٌ | Unsupported | 0 |
 | E14 | رأَى | Unmarked | 0 |
 | E15 | اً | Marks | 0 |
 | E16 | كِتَابِاً | Marks | 7 |
@@ -197,25 +253,104 @@ Position is the index of the character where the error's span starts.
 | E34 | قَوّ | Unmarked | 2 |
 | E35 | بِلقَ | Unmarked | 2 |
 | E36 | لُلقَ | Unmarked | 2 |
+| E37 | يَابْنَ عَمِّ | Unsupported | 3 |
+| E38 | وَالاسْمُ | Unsupported | 5 |
+| E39 | قَالْ قَ | Unsupported | 3 |
+| E40 | أُولَئِكَ | Unsupported | 0 |
+| E41 | وَأُولُو | Unsupported | 0 |
+| E42 | عَمْرُو | Unsupported | 0 |
+| E43 | لَكِنَّ | Unsupported | 0 |
+| E44 | اللَّهُ | Unsupported | 0 |
+| E45 | بِاللَّهِ | Unsupported | 0 |
+| E46 | بًاب | Unsupported | 3 |
+| E47 | رَمَىّ | Marks | 4 |
+| E48 | قِال | Unsupported | 2 |
+| E49 | قُال | Unsupported | 2 |
+| E50 | قَلِلقَ | Unmarked | 4 |
+| E51 | وَكان | Unmarked | 2 |
+| E52 | قَ ّ | Marks | 3 |
 
 `Unknown`: a character outside the input alphabet. `Marks`: a mark with no
 letter, a repeated mark, or marks the rules do not read together. `Unmarked`:
 a letter that needs a mark. `Unsupported`: a spelling this revision does not
-cover.
+cover, a refused word, or two ساكن letters where the language has none.
+
+## Refused words
+
+A word is matched by its letters alone, without marks, by itself or behind
+one or more of أ و ف ب ك ل. A `Short` word is read with an ا that is not
+written, and is refused unless a dagger alif is written in it (هٰذا، لٰكنّ،
+اللّٰه). An `Odd` word is always refused. The error spans the whole word.
+
+| Id | Word | Kind |
+| --- | --- | --- |
+| W01 | هذا | Short |
+| W02 | هذه | Short |
+| W03 | هذان | Short |
+| W04 | هذين | Short |
+| W05 | هؤلاء | Short |
+| W06 | هكذا | Short |
+| W07 | ههنا | Short |
+| W08 | ذلك | Short |
+| W09 | ذلكم | Short |
+| W10 | ذلكما | Short |
+| W11 | ذلكن | Short |
+| W12 | لكن | Short |
+| W13 | لكنه | Short |
+| W14 | لكنها | Short |
+| W15 | لكنهم | Short |
+| W16 | لكنهما | Short |
+| W17 | لكنهن | Short |
+| W18 | لكني | Short |
+| W19 | لكنني | Short |
+| W20 | لكنك | Short |
+| W21 | لكنكم | Short |
+| W22 | لكنا | Short |
+| W23 | لكننا | Short |
+| W24 | الله | Short |
+| W25 | لله | Short |
+| W26 | تالله | Short |
+| W27 | اللهم | Short |
+| W28 | إله | Short |
+| W29 | إلها | Short |
+| W30 | إلهي | Short |
+| W31 | إلهنا | Short |
+| W32 | إلهكم | Short |
+| W33 | الإله | Short |
+| W34 | الرحمن | Short |
+| W35 | أولئك | Odd |
+| W36 | أولئكم | Odd |
+| W37 | أولو | Odd |
+| W38 | أولي | Odd |
+| W39 | أولات | Odd |
+| W40 | أولاء | Odd |
+| W41 | عمرو | Odd |
+| W42 | داود | Odd |
+| W43 | طاوس | Odd |
+| W44 | مائة | Odd |
+| W45 | مائتان | Odd |
+
+The list is not complete: a word of the same kind that is not on it is read
+as written, and so read wrongly. Matching by letters also refuses a few words
+that are spelled alike, such as لَكُنَّا.
 
 ## Limits
 
 - **The table is a reading of its sources, not a proof.** Whether it matches
   how poetry is recited can only be measured, and no measurement exists yet.
 - **K09 at the start of the second hemistich is one permitted reading.** [S1]
-  allows a hemistich to begin with همزة الوصل because the first hemistich ends
-  in a pause. A verse recited without that pause is not modelled.
+  lists it among the poet's licences: a hemistich may begin with همزة الوصل
+  because the first hemistich ends in a pause. A verse recited without that
+  pause is not modelled.
+- **K17 in the first hemistich has no source here.** [A2] speaks of the vowel
+  of the rhyme letter. Lengthening the last vowel of the first half is this
+  table's default, and option 1 of C2 leaves it short.
 - **K16 is not tied to a vowel.** The sources give the vowel that is added;
   the beat does not depend on it.
-- **C1 defaults to همزة الوصل.** The other reading puts two ساكن letters
-  together, which the meters admit only at the end of a hemistich.
-- **Words such as هذا and الله are read as written**, so they come out a letter
-  short unless the dagger alif is written (هٰذا).
+- **C1 defaults to همزة الوصل**, which reads بَارٌّ and كَافَّة wrongly unless
+  the caller picks option 1. No source is claimed for the default.
+- **أنا is read as written**, with its ا, also where recitation drops it.
+- **Refused words are a list**, as the section above says.
 
 ## Sources
 
@@ -237,7 +372,7 @@ cover.
 - **[A5]** the same,
   [ص ١٦](https://shamela.ws/book/11298/11): «تحذف الياء والألف من أواخر حروف
   الجر المعتلة ... عندما يليها ساكن»؛ «تحذف ياء المنقوص وألف المقصور غير
-  المنونين عندما يليهما ساكن».
+  المنونين عندما يليهما ساكن»؛ and the و of عمرو.
 - **[Z1]** الزمخشري، «القسطاس في علم العروض»،
   [ص ٥٣](https://shamela.ws/book/658/40): «أن تَتَّبع اللفظ، وما يؤدّيه
   اللسان ... فلا يُلغى التنوين، ولا الحرف المدغم ... وتلغى ألفاتُ الوصل
@@ -246,7 +381,14 @@ cover.
   [٥/ ٢٢](https://shamela.ws/book/17726/2026): «فإن كان الساكن من حرف المدّ
   واللين التي ذكرت لك سقط في اللفظ ... وأما غير هذه الحروف فإنه يحرّك لالتقاء
   الساكنين».
+- **[F2]** the same,
+  [٥/ ٦٢](https://shamela.ws/book/17726/2066): «يريد أن الهاء التي قبلها حركة
+  لا بد من أن توصل، وحذف الوصل منها إنما يجوز في الشعر»؛ and before it:
+  «واختار أبو العباس حذف الصلة في منه وأصابته ... وهذا هو الصحيح».
 - **[S1]** ابن السراج، «الأصول في النحو»،
   [٣/ ٤٤٥](https://shamela.ws/book/7365/1493)–[٤٤٦](https://shamela.ws/book/7365/1494):
   «يجوزُ ابتداءُ الأَنصافِ بأَلفِ الوصلِ لأّنَّ التقديرَ الوقفُ علَى الأنصافِ التي
   هيَ الصدور ثُمَّ تستأنفُ ما بعدَها».
+- **[Q1]** القلقشندي، «صبح الأعشى»،
+  [٣/ ١٦٦](https://shamela.ws/book/9429/1256): «أما الزيادة، فمثل أولئك، وأولو،
+  وأولات ونحوها».

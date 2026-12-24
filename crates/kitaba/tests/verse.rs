@@ -11,6 +11,10 @@ const AJUZ: &str = "بِسِقْطِ اللِّوَى بَيْنَ الدَّخ�
 fn the_first_verse_of_the_muallaqa_is_tawil_and_nothing_else() {
     let sadr = convert(SADR, &[]).unwrap().beats();
     let ajuz = convert(AJUZ, &[]).unwrap().beats();
+    // The beats issue #1 gives for this verse.
+    let parse = |beats: &str| watad_matcher::parse(beats).unwrap();
+    assert_eq!(sadr, parse("//0/0 //0/0/0 //0/0 //0//0"));
+    assert_eq!(ajuz, parse("//0/0 //0/0/0 //0/ //0//0"));
     let profiles: Vec<_> = catalog::meters()
         .filter_map(|m| catalog::hashimi(m).unwrap())
         .collect();
@@ -87,4 +91,22 @@ fn a_choice_vector_must_fit_the_sites() {
     assert_eq!(convert("كَافَّةً", &[2]), choices);
     assert_eq!(convert("", &[0]), choices);
     assert!(convert("", &[]).unwrap().steps.is_empty());
+}
+
+#[test]
+fn only_a_space_separates_words() {
+    for (text, bad) in [
+        ("قَالَ\nقَالَ", '\n'),
+        ("قَالَ\tقَالَ", '\t'),
+        ("قَالَ\u{a0}قَالَ", '\u{a0}'),
+    ] {
+        let start = text.find(bad).unwrap();
+        let unknown = Err(Error {
+            fault: Fault::Unknown,
+            start,
+            end: start + bad.len_utf8(),
+        });
+        assert_eq!(convert(text, &[]), unknown, "{text:?}");
+    }
+    assert_eq!(convert("  قَالَ   قَالَ ", &[1]).unwrap().beats().len(), 6);
 }

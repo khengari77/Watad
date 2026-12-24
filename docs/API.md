@@ -8,6 +8,7 @@ dependencies. These examples do not assume publication on crates.io.
 | Task | Entry points |
 | --- | --- |
 | Parse beats | `watad_matcher::parse` |
+| Vocalized text to beats | `watad_kitaba::convert`, `watad_kitaba::check` |
 | Enumerate meters | `watad_lugha::catalog::meters` |
 | Usage profile | `watad_lugha::catalog::hashimi` |
 | Unchanged circle profile | `watad_lugha::catalog::circle` |
