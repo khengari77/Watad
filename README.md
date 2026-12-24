@@ -126,8 +126,12 @@ job runs `tools/gate-scan`. It takes the lib and bin targets from
 package's `src` with `#![forbid(unsafe_code)]`. It rejects `#[path]`, so every
 module cargo-mutants follows is under some `src`, and in every `.rs` file there
 it fails on a path-qualified `...::test` attribute, an attribute naming
-`mutants`, an `unsafe fn`, and a macro invocation in item position other than
-`verus!` and the `watad-types` table macros. The check job also fails on a
+`mutants`, an `unsafe fn`, and any raw identifier such as `r#path`, which both
+tools would read as a different name. It fails on a `macro_rules!` other than
+the `watad-types` table macros, on `include!` anywhere, and on a macro
+invocation in item, impl or trait position other than `verus!` and those table
+macros. The arguments of std and dependency macros in statement or expression
+position, such as `assert!`, are not mutated. The check job also fails on a
 `.cargo` path or a `.gitattributes` file. None of this stops a pull request
 from editing the workflow itself.
 

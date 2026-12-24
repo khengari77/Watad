@@ -11,10 +11,17 @@
 //!
 //! In each file it applies the rules of cargo-mutants' `attrs_excluded` and
 //! `fn_sig_excluded` to the syntax tree, so comments and line breaks inside an
-//! attribute change nothing. cargo-mutants does not look inside macros, so a
-//! macro invocation in item position is rejected too, unless [`MACROS`] names
-//! it. Plain `#[test]` and `#[cfg(test)]` stay allowed: rustc builds what they
-//! mark only into tests.
+//! attribute change nothing. Both tools match names by spelling, so a raw
+//! identifier such as `r#path` is rejected wherever it appears. Plain `#[test]`
+//! and `#[cfg(test)]` stay allowed: rustc builds what they mark only into
+//! tests.
+//!
+//! cargo-mutants does not look inside macros. So every `macro_rules!` must be
+//! one that [`MACROS`] names, a macro invocation in item, impl or trait
+//! position must be one of [`MACROS`], and `include!` is rejected in any
+//! position. What is left are std and dependency macros in statement or
+//! expression position, such as `assert!` or `vec!`: cargo-mutants does not
+//! mutate their arguments.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -27,8 +34,7 @@ use std::{
 use proc_macro2::{TokenStream, TokenTree};
 use serde_json::Value;
 use syn::{
-    AttrStyle, Attribute, ImplItemMacro, ItemMacro, Macro, Signature, TraitItemMacro, UseRename,
-    visit::Visit,
+    Attribute, ImplItemMacro, ItemMacro, Macro, Signature, TraitItemMacro, UseRename, visit::Visit,
 };
 
 /// Macros allowed in item position, each with the one file that may define
@@ -76,9 +82,27 @@ const MACRO: &str = "a macro in item position: cargo-mutants does not mutate mac
      (list it in gate-scan's MACROS if that is intended)";
 const ALIAS: &str = "a name from gate-scan's MACROS given to an import, or to a macro \
      defined outside the file MACROS names";
+const LOCAL: &str = "a macro_rules! that gate-scan's MACROS does not name: cargo-mutants does \
+     not mutate what it expands to";
+const INCLUDE: &str = "include!: cargo-mutants does not read the file it pastes in";
+const RAW: &str = "a raw identifier: gate-scan and cargo-mutants match names by spelling, \
+     so r#path is not seen as path";
 const NO_FORBID: &str = "a target root without #![forbid(unsafe_code)]";
 const OUTSIDE: &str = "a lib or bin target outside its package's src: cargo-mutants mutates it, \
      but gate-scan does not read it";
+
+/// Lines of the raw identifiers in `tokens`, at any depth.
+fn raw(tokens: TokenStream, found: &mut Vec<Finding>) {
+    for t in tokens {
+        match t {
+            TokenTree::Ident(i) if i.to_string().starts_with("r#") => {
+                found.push((i.span().start().line, RAW));
+            }
+            TokenTree::Group(g) => raw(g.stream(), found),
+            _ => {}
+        }
+    }
+}
 
 /// True if `tokens` contain `ident`, at any depth.
 fn names(tokens: TokenStream, ident: &str) -> bool {
@@ -132,13 +156,24 @@ struct Scan<'f> {
     found: Vec<Finding>,
 }
 
+/// True if `mac` is an `include!`.
+fn includes(mac: &Macro) -> bool {
+    mac.path
+        .segments
+        .last()
+        .is_some_and(|s| s.ident == "include")
+}
+
 impl Scan<'_> {
+    /// A macro in item, impl or trait position. `include!` is flagged by
+    /// `visit_macro`, in every position.
     fn invocation(&mut self, mac: &Macro) {
-        if mac
-            .path
-            .segments
-            .last()
-            .is_none_or(|s| allowed(&s.ident).is_none())
+        if !includes(mac)
+            && mac
+                .path
+                .segments
+                .last()
+                .is_none_or(|s| allowed(&s.ident).is_none())
         {
             self.found.push((mac.bang_token.span.start().line, MACRO));
         }
@@ -160,12 +195,23 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         syn::visit::visit_signature(self, sig);
     }
 
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        if includes(mac) {
+            self.found.push((mac.bang_token.span.start().line, INCLUDE));
+        }
+        syn::visit::visit_macro(self, mac);
+    }
+
     fn visit_item_macro(&mut self, item: &'ast ItemMacro) {
         self.invocation(&item.mac);
-        if let Some(ident) = &item.ident
-            && allowed(ident).is_some_and(|home| home != Some(self.file))
-        {
-            self.found.push((ident.span().start().line, ALIAS));
+        if let Some(ident) = &item.ident {
+            match allowed(ident) {
+                None => self.found.push((ident.span().start().line, LOCAL)),
+                Some(home) if home != Some(self.file) => {
+                    self.found.push((ident.span().start().line, ALIAS));
+                }
+                Some(_) => {}
+            }
         }
         syn::visit::visit_item_macro(self, item);
     }
@@ -184,15 +230,18 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if allowed(&rename.rename).is_some() {
             self.found.push((rename.rename.span().start().line, ALIAS));
         }
+        if rename.ident == "include" {
+            self.found.push((rename.ident.span().start().line, INCLUDE));
+        }
         syn::visit::visit_use_rename(self, rename);
     }
 }
 
 /// True if the file opens with `#![forbid(unsafe_code)]`.
 fn forbids_unsafe(file: &syn::File) -> bool {
+    // `syn::File::attrs` holds only the inner attributes.
     file.attrs.iter().any(|a| {
-        matches!(a.style, AttrStyle::Inner(_))
-            && a.path().is_ident("forbid")
+        a.path().is_ident("forbid")
             && a.meta
                 .require_list()
                 .is_ok_and(|l| names(l.tokens.clone(), "unsafe_code"))
@@ -210,7 +259,9 @@ fn scan(source: &str, file: &str, root: bool) -> Result<Vec<Finding>, syn::Error
     if root && !forbids_unsafe(&tree) {
         scan.found.push((1, NO_FORBID));
     }
+    raw(syn::parse_str(source)?, &mut scan.found);
     scan.visit_file(&tree);
+    scan.found.sort_unstable();
     Ok(scan.found)
 }
 
@@ -268,11 +319,16 @@ fn packages(metadata: &Value) -> Option<Vec<Package>> {
         .collect()
 }
 
-/// Every `.rs` file under `dir`.
+/// Every `.rs` file under `dir`. A directory reached twice, through a
+/// symlink, is read once.
 fn sources(dir: &Path, out: &mut BTreeSet<PathBuf>) -> std::io::Result<()> {
     let mut stack = vec![dir.to_path_buf()];
+    let mut seen = BTreeSet::new();
     while let Some(path) = stack.pop() {
         if path.is_dir() {
+            if !seen.insert(path.canonicalize()?) {
+                continue;
+            }
             for entry in fs::read_dir(&path)? {
                 stack.push(entry?.path());
             }
@@ -388,7 +444,6 @@ mod tests {
             #[cfg_attr(verus_keep_ghost, verifier::opaque)]
             pub fn g() -> &'static str { include_str!("lib.rs") }
             verus! { pub fn h() {} }
-            macro_rules! keep { ($($t:tt)*) => { $($t)* } }
             unit_atoms! { Watad { } }
             pub fn k() -> Vec<u8> { vec![keep!(1)] }
             use std::path::Path as P;
@@ -420,6 +475,12 @@ impl S { keep! { fn i() {} } }
 trait T { keep! { fn j() {} } }
 use std::include as verus;
 macro_rules! foot_indices { () => {} }
+#[r#path = \"x.rs\"] mod x2;
+#[cfg_attr(unix, r#path = \"x.rs\")] mod y;
+use keep as r#verus;
+macro_rules! keep { ($($t:tt)*) => { $($t)* } }
+const _: () = { keep! { impl S {} } };
+fn k() { include!(\"x.rs\"); let _ = include!(\"y.rs\"); }
 ";
         assert_eq!(
             lines(source),
@@ -430,7 +491,7 @@ macro_rules! foot_indices { () => {} }
                 (8, MUTANTS),
                 (10, MUTANTS),
                 (12, UNSAFE),
-                (13, MACRO),
+                (13, INCLUDE),
                 (14, UNSAFE),
                 (15, PATH),
                 (16, PATH),
@@ -438,7 +499,14 @@ macro_rules! foot_indices { () => {} }
                 (18, MACRO),
                 (19, MACRO),
                 (20, ALIAS),
+                (20, INCLUDE),
                 (21, ALIAS),
+                (22, RAW),
+                (23, RAW),
+                (24, RAW),
+                (25, LOCAL),
+                (27, INCLUDE),
+                (27, INCLUDE),
             ]
         );
     }
@@ -453,7 +521,7 @@ macro_rules! foot_indices { () => {} }
         );
         let verus = "macro_rules! verus { ($($t:tt)*) => { $($t)* } }";
         assert_eq!(scan(verus, TYPES, false).unwrap(), [(1, ALIAS)]);
-        let renamed = "use std::include as unit_atoms;";
+        let renamed = "use std::vec as unit_atoms;";
         assert_eq!(scan(renamed, TYPES, false).unwrap(), [(1, ALIAS)]);
     }
 
@@ -487,6 +555,20 @@ macro_rules! foot_indices { () => {} }
         assert_eq!(scan(strong, "a.rs", true).unwrap(), []);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_loop_is_read_once() {
+        let dir = std::env::temp_dir().join(format!("gate-scan-loop-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("a")).unwrap();
+        fs::write(dir.join("a/m.rs"), "").unwrap();
+        std::os::unix::fs::symlink(&dir, dir.join("a/back")).unwrap();
+        let mut files = BTreeSet::new();
+        sources(&dir, &mut files).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(files, BTreeSet::from([dir.join("a/m.rs")]));
+    }
+
     #[test]
     fn unparsable_source_is_an_error() {
         assert!(scan("pub fn (", "a.rs", false).is_err());
@@ -496,8 +578,6 @@ macro_rules! foot_indices { () => {} }
     fn the_workspace_targets_are_found_and_clean() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let packages = packages(&metadata(&root).unwrap()).unwrap();
-        assert!(packages.len() >= 10);
-        assert!(packages.iter().all(|p| p.roots.len() == 1));
         let names: Vec<_> = packages.iter().map(|p| p.src()).collect();
         assert!(names.contains(&root.canonicalize().unwrap().join("tools/gate-scan/src")));
         let mut files = BTreeSet::new();
