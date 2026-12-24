@@ -18,7 +18,7 @@ AJUZ` per line; an empty AJUZ represents a declared single-line form. Context 0\
 is ordinary, 1 tasri (first verse only), 2 supplied ridf evidence for Basit, 3 both.\n\
 --circle selects unchanged generated forms, including unused rotations.\n\
 The usage catalog is a documented source subset, not a complete classical oracle.\n\
-Standard Arabic spelling conversion is Layer 2 and is not performed here.";
+Arabic spelling is not converted here: give the beats.";
 
 /// State of stdout for one run.
 enum Sink {

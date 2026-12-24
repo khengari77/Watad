@@ -1,18 +1,18 @@
 //! الكتابة العروضية for fully vocalized text: which letters of a hemistich are
 //! read, and whether each is متحرك or ساكن.
 //!
-//! [`convert`] applies the rule table of `spec/orthography/kitaba-v1.md`. It
-//! never guesses: a letter the rules cannot read is an [`Error`] at its byte
-//! span. Where the marks allow two readings there is a [`Site`], and the
-//! caller's choice vector picks one. Every beat in the result names the rule
-//! and the letter it came from, and [`check`] replays a [`Reading`].
+//! [`convert`] applies the rule table of `spec/orthography/kitaba-v1.md`. A
+//! letter the rules cannot read is an [`Error`] at its byte span, and so is a
+//! word of [`SHORT`] or [`ODD`], whose spelling does not show how it is read.
+//! Where the marks allow two readings there is a [`Site`]: the caller's
+//! choice vector picks one, and option 0 is taken when it does not. Every
+//! beat in the result names the rule and the letter it came from, and
+//! [`check`] replays a [`Reading`].
 //!
-//! The rules need only whether a letter moves, not which vowel it carries,
-//! except in two places: a long vowel is told from a و or ي after a fatha by
-//! the vowel before it, and an ا after a kasra or damma is not a long vowel.
-//!
-//! Not covered yet: words read with a letter that is not written (هذا، الله),
-//! the poet's licences, and text with missing marks. The spec lists them.
+//! The input must be vocalized as the spec's Input section says. Text that
+//! leaves out marks is outside that contract: some of it is an error, and
+//! some is read wrongly. The spec's Limits section lists what the table does
+//! not cover.
 #![forbid(unsafe_code)]
 
 use watad_types::Beat;
@@ -30,8 +30,8 @@ pub enum Rule {
     Tanwin,
     /// An unmarked ا, ى, و or ي after a متحرك letter is ساكن.
     Madd,
-    /// A letter whose vowel the spelling implies: إ, and the letter before an
-    /// ا or ى.
+    /// A letter whose vowel the spelling implies: إ, the letter before an ا or
+    /// ى, and a letter that carries only the dagger alif.
     Implied,
     /// آ is a متحرك hamza and a ساكن alif.
     Madda,
@@ -56,10 +56,14 @@ pub enum Rule {
     Joined,
     /// The last vowel of the hemistich is lengthened into a ساكن letter.
     Saturated,
+    /// The vowel of هاء الضمير after a متحرك letter is lengthened into a ساكن
+    /// letter.
+    Sila,
 }
 
 impl Rule {
-    pub const ALL: [Rule; 17] = [
+    /// Every rule, in the order of the spec's table.
+    pub const ALL: [Rule; 18] = [
         Rule::Haraka,
         Rule::Sukun,
         Rule::Shadda,
@@ -77,6 +81,7 @@ impl Rule {
         Rule::Shortened,
         Rule::Joined,
         Rule::Saturated,
+        Rule::Sila,
     ];
 
     /// The rule's id in `spec/orthography/kitaba-v1.md`.
@@ -99,6 +104,7 @@ impl Rule {
             Rule::Shortened => "K15",
             Rule::Joined => "K16",
             Rule::Saturated => "K17",
+            Rule::Sila => "K18",
         }
     }
 }
@@ -116,12 +122,31 @@ pub struct Step {
 /// A place where the marks allow two readings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
-    /// An ا after وَ فَ كَ or لَ and before a doubled letter. Option 0 reads
-    /// همزة الوصل (وَاتَّقى); option 1 reads a long vowel (كَافَّة).
+    /// An ا after a fatha on one of أ و ف ب ك ل at the front of a word, and
+    /// before a doubled letter. Option 0 reads همزة الوصل (وَاتَّقى); option 1
+    /// reads a long vowel (كَافَّة).
     Wasl,
     /// The last vowel of the hemistich. Option 0 lengthens it; option 1 leaves
     /// it short.
     End,
+    /// A ه with a damma or kasra that ends a word, after a متحرك letter and
+    /// before a word that does not open with همزة الوصل. Option 0 lengthens
+    /// its vowel, as هاء الضمير is read; option 1 leaves it short.
+    Ha,
+}
+
+impl Choice {
+    /// Every choice, in the order of the spec's table.
+    pub const ALL: [Choice; 3] = [Choice::Wasl, Choice::End, Choice::Ha];
+
+    /// The choice's id in `spec/orthography/kitaba-v1.md`.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Choice::Wasl => "C1",
+            Choice::End => "C2",
+            Choice::Ha => "C3",
+        }
+    }
 }
 
 /// A [`Choice`] met at the letter in bytes `start..end`, and the option taken.
@@ -164,7 +189,8 @@ pub enum Fault {
     Marks,
     /// A letter with no mark where the rules need one.
     Unmarked,
-    /// A spelling the table does not cover yet.
+    /// A spelling the table does not cover yet, a word of [`SHORT`] or
+    /// [`ODD`], or two ساكن letters where the language has none.
     Unsupported,
     /// A choice vector that is longer than the sites met, or names an option
     /// a site does not have.
@@ -190,6 +216,7 @@ pub fn check(text: &str, reading: &Reading) -> bool {
 /// sites past the end of `choices` take option 0.
 pub fn convert(text: &str, choices: &[u8]) -> Result<Reading, Error> {
     let letters = letters(text)?;
+    refuse(&letters)?;
     let mut pass = Pass {
         letters: &letters,
         choices,
@@ -203,6 +230,7 @@ pub fn convert(text: &str, choices: &[u8]) -> Result<Reading, Error> {
         pass.letter(i)?;
     }
     pass.end()?;
+    meeting(&pass.out)?;
     if choices.len() > pass.out.sites.len() {
         return Err(Error {
             fault: Fault::Choices,
@@ -285,7 +313,7 @@ fn letters(text: &str) -> Result<Vec<Letter>, Error> {
     for (start, c) in text.char_indices() {
         let end = start + c.len_utf8();
         let fault = |fault| Error { fault, start, end };
-        if c.is_whitespace() {
+        if c == ' ' {
             word += 1;
             open = false;
             continue;
@@ -353,6 +381,107 @@ fn letters(text: &str) -> Result<Vec<Letter>, Error> {
         out[i].mark = Mark::None;
     }
     Ok(out)
+}
+
+/// Words read with an ا that their spelling leaves out, by their letters.
+/// Each is refused, alone or behind أ و ف ب ك ل, unless a dagger alif is
+/// written in it. The list is not complete.
+pub const SHORT: [&str; 34] = [
+    "هذا",
+    "هذه",
+    "هذان",
+    "هذين",
+    "هؤلاء",
+    "هكذا",
+    "ههنا",
+    "ذلك",
+    "ذلكم",
+    "ذلكما",
+    "ذلكن",
+    "لكن",
+    "لكنه",
+    "لكنها",
+    "لكنهم",
+    "لكنهما",
+    "لكنهن",
+    "لكني",
+    "لكنني",
+    "لكنك",
+    "لكنكم",
+    "لكنا",
+    "لكننا",
+    "الله",
+    "لله",
+    "تالله",
+    "اللهم",
+    "إله",
+    "إلها",
+    "إلهي",
+    "إلهنا",
+    "إلهكم",
+    "الإله",
+    "الرحمن",
+];
+
+/// Words written with a letter that is not read, or read with a letter the
+/// marks cannot show, by their letters. Each is refused, alone or behind
+/// أ و ف ب ك ل. The list is not complete.
+pub const ODD: [&str; 11] = [
+    "أولئك",
+    "أولئكم",
+    "أولو",
+    "أولي",
+    "أولات",
+    "أولاء",
+    "عمرو",
+    "داود",
+    "طاوس",
+    "مائة",
+    "مائتان",
+];
+
+/// Refuses the words of [`SHORT`] and [`ODD`].
+fn refuse(letters: &[Letter]) -> Result<(), Error> {
+    for word in letters.chunk_by(|a, b| a.word == b.word) {
+        let dagger = word.iter().any(|l| l.dagger);
+        let bases: String = word
+            .iter()
+            .map(|l| if l.base == WASLA { 'ا' } else { l.base })
+            .collect();
+        let mut rest = bases.as_str();
+        loop {
+            if ODD.contains(&rest) || (SHORT.contains(&rest) && !dagger) {
+                return Err(Error {
+                    fault: Fault::Unsupported,
+                    start: word[0].start,
+                    end: word[word.len() - 1].end,
+                });
+            }
+            match rest.chars().next() {
+                Some(c) if clitic(c) => rest = &rest[c.len_utf8()..],
+                _ => break,
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Two ساكن letters meet only where a doubled letter follows a long vowel
+/// (دابّة) and at the end of the hemistich. Anywhere else the text was not
+/// vocalized as the rules expect, and the second letter is refused.
+fn meeting(reading: &Reading) -> Result<(), Error> {
+    let read: Vec<_> = reading.steps.iter().filter(|s| s.beat.is_some()).collect();
+    for (i, pair) in read.windows(2).enumerate() {
+        let still = pair.iter().all(|s| s.beat == Some(Beat::Sakin));
+        if still && pair[1].rule != Rule::Shadda && i + 2 < read.len() {
+            return Err(Error {
+                fault: Fault::Unsupported,
+                start: pair[1].start,
+                end: pair[1].end,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// What the letter before did, within the same word.
@@ -549,8 +678,9 @@ impl Pass<'_> {
         Ok(())
     }
 
-    /// An ا after وَ فَ كَ or لَ: همزة الوصل if the next letter is ساكن, a long
-    /// vowel if it is متحرك, and a [`Choice::Wasl`] if it is doubled.
+    /// An ا after a fatha on fronted [`clitic`] letters: همزة الوصل if the
+    /// next letter is ساكن, a long vowel if it is متحرك, and a
+    /// [`Choice::Wasl`] if it is doubled.
     fn open(&mut self, i: usize) -> Result<(), Error> {
         let Some(next) = self.next(i) else {
             self.madd(i);
@@ -596,10 +726,20 @@ impl Pass<'_> {
                     self.push(i, Rule::Shadda, Some(Beat::Sakin));
                 }
                 self.moving(i, Rule::Haraka);
+                // هاء الضمير: a ه that ends its word after a متحرك letter, with
+                // a word after it that does not open with همزة الوصل.
+                let sila = l.base == 'ه'
+                    && vowel != Vowel::Fatha
+                    && matches!(self.prev, Prev::Moving(_))
+                    && self.next(i).is_none()
+                    && self.letters.get(i + 1).is_some_and(|n| !n.wasl());
                 self.prev = Prev::Moving(Some(vowel));
                 if l.dagger {
                     self.still(i, Rule::Dagger, true);
                     self.prev = Prev::Still;
+                }
+                if sila && self.choose(i, Choice::Ha)? == 0 {
+                    self.push(i, Rule::Sila, Some(Beat::Sakin));
                 }
                 Ok(())
             }

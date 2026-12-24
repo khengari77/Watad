@@ -5,10 +5,10 @@ use watad_kitaba::{check, convert};
 
 /// Pieces of text. Most are a letter with a mark, so that most texts have a
 /// reading; the last few are single characters, so that some do not.
-const PIECES: [&str; 40] = [
-    "قَ", "مِ", "لُ", "بَ", "وَ", "يَ", "فَ", "كَ", "لِ", "بِ", "دْ", "لْ", "وْ", "يْ", "نْ", "قَّ", "لَّ", "مٌ", "بٍ",
-    "بًا", "تًى", "ا", "ا", "ى", "و", "ي", "ال", "ٱل", "آ", "إ", "هَٰ", " ", " ", " ", "ل", "\u{64E}",
-    "\u{651}", "\u{652}", "\u{640}", "x",
+const PIECES: [&str; 42] = [
+    "هُ", "هِ", "قَ", "مِ", "لُ", "بَ", "وَ", "يَ", "فَ", "كَ", "لِ", "بِ", "دْ", "لْ", "وْ", "يْ", "نْ", "قَّ", "لَّ",
+    "مٌ", "بٍ", "بًا", "تًى", "ا", "ا", "ى", "و", "ي", "ال", "ٱل", "آ", "إ", "هَٰ", " ", " ", " ", "ل",
+    "\u{64E}", "\u{651}", "\u{652}", "\u{640}", "x",
 ];
 
 /// Characters the converter passes over without a step.
