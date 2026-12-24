@@ -69,9 +69,11 @@ The first line is the result:
 Then each reading, in the order of its choices: the meters it fits (or `no
 meter`), and for each hemistich its beats and the option taken at each site,
 as `C2 «لِ» 0` (the choice, the letter, the option; `no choice` if the
-hemistich has no site). Option 0 is kitaba's default. Every reading replays
-against kitaba and every certificate against its profile before anything is
-printed.
+hemistich has no site). Option 0 is kitaba's default. Before anything is
+printed the scan replays: every reading against kitaba, every certificate
+against its profile, and a too-many count against the verse's own sites. The
+replay establishes the readings and the matches found; that no other profile
+fits a reading is recognition's claim, not replayed.
 
 ```text
 certified الطويل
