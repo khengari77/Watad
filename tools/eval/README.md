@@ -12,12 +12,15 @@ cargo run -p watad-eval -- --json FILE        # also write the summary
 
 ## What it runs
 
-Each verse is read three ways:
+Each verse is read four ways:
 
 - **gold**: the gold beats as they are. Its meter figures show what
   recognition does when the beats are right.
 - **kitaba**: each hemistich through `watad_kitaba::convert` with the default
   choice at every site.
+- **enumerated**: the verse through `watad_taqti::scan`, which reads it under
+  every option at every choice site (up to `watad_taqti::CAP` sites) and
+  recognizes each reading.
 - **naive**: the baseline of issue #1. Each letter is one beat, `/` if a
   vowel or tanwin follows it and `0` otherwise; no rules.
 
@@ -27,20 +30,26 @@ test of `watad-kitaba` does.
 
 ## What it reports
 
-For each of the three:
+For each of the four:
 
 - hemistichs read (kitaba refuses some), and exact hemistich beat matches;
+  for enumerated, a hemistich is exact if one of its readings is;
 - beat edits per gold beat: the Levenshtein distance to the gold, summed over
-  the hemistichs read;
-- per verse: certified (one meter), ambiguous (several), none, or error
-  (kitaba refused a hemistich);
+  the hemistichs read; for enumerated, from the reading closest to the gold
+  (the first on a tie);
+- per verse: certified (one meter), ambiguous (several), none, error
+  (kitaba refused a hemistich), or too many readings (more choice sites than
+  the cap; only enumerated has these);
+- readings scanned, and how many of them fit a meter (one per verse read for
+  the other three);
 - meter accuracy on the certified verses. Ambiguous, none and error are
   abstentions; for ambiguous verses it also counts how often the label is
   among the meters.
 
 Also: the majority-meter baseline (the most frequent label, first in the file
 on a tie), kitaba faults by hemistich, and kitaba edits by the rule id of the
-read beat. An edit where the gold has a beat that the reading lacks has no
+read beat; the same two for enumerated, where a hemistich with more sites than
+the cap counts as the fault `TooMany`. An edit where the gold has a beat that the reading lacks has no
 read beat and is counted as `missing`. The report lists every kitaba
 hemistich that differs from the gold, and every verse's outcome.
 
@@ -78,8 +87,10 @@ classical poems. Its header says how they were made.
   table reads poetry correctly. That needs a gold set read by people.
 - **Diacritic density.** Every seed verse is fully vocalized, so results
   cannot yet be split into full, partial and none.
-- **Too many readings, and accuracy against coverage.** There is no choice
-  enumerator yet (issue #1, phase 6), and no score to rank abstentions by.
+- **Accuracy against coverage.** There is no score to rank abstentions by.
+- **Whether the other readings are right.** The gold has one reading per
+  verse, the default one. Enumeration can only add meters; a reading that
+  fits where the default does not is not checked against a recitation.
 - **External corpora.** Ashaar, MetRec and APCD are not fetched: their
   licences are unstated, and their hosts could not be reached when this was
   written. A corpus converted to the format above can be passed with `--gold`.

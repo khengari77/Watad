@@ -13,4 +13,5 @@ watad-daira = { path = "../../crates/daira" }
 watad-kitaba = { path = "../../crates/kitaba" }
 watad-lugha = { path = "../../crates/lugha" }
 watad-matcher = { path = "../../crates/matcher" }
+watad-taqti = { path = "../../crates/taqti" }
 watad-types = { path = "../../crates/types" }

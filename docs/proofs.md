@@ -1077,8 +1077,8 @@ The following are outside the machine-checked proof boundary:
   signatures in ordinary Rust;
 - high-level adapter assembly and CLI display;
 - caller-supplied claims about tasri, ridf or rhyme evidence;
-- Arabic orthography conversion and reading ambiguity (`watad-kitaba`, which
-  is tested against its rule table and not proved);
+- Arabic orthography conversion and reading ambiguity (`watad-kitaba` and
+  the enumerator `watad-taqti`, which are tested and not proved);
 - performance limits of exact search on long, ambiguous or unsatisfiable inputs;
 - hosted CI execution.
 

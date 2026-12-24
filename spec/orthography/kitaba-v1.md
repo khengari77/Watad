@@ -131,6 +131,11 @@ C3 cannot tell هاء الضمير from a ه that belongs to the word (شَبَ�
 choice for that reason. After a ساكن letter (مِنْهُ، فِيهِ) the ه is read short
 [F2], and lengthening it there is a licence this revision does not offer.
 
+Every choice has two options (`Choice::options`). `watad-taqti` reads a verse
+under every combination of the options at its sites, up to a cap of 12 sites
+(`watad_taqti::CAP`), and reports which meters the readings fit. A صلة written
+as a letter (لَهُو) is read as written and makes no site.
+
 ## Vectors
 
 Rule ids are written without the `K`. Every written letter has at least one
@@ -371,7 +376,8 @@ that are spelled alike, such as لَكُنَّا.
 - **K16 is not tied to a vowel.** The sources give the vowel that is added;
   the beat does not depend on it.
 - **C1 defaults to همزة الوصل**, which reads بَارٌّ and كَافَّة wrongly unless
-  the caller picks option 1. No source is claimed for the default.
+  the caller picks option 1 or `watad-taqti` tries both. No source is claimed
+  for the default.
 - **أنا is read as written**, with its ا, also where recitation drops it.
 - **Refused words are a list**, as the section above says, and so is
   lexicon-v1.

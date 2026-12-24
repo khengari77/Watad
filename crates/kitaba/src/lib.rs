@@ -148,6 +148,12 @@ impl Choice {
     /// Every choice, in the order of the spec's table.
     pub const ALL: [Choice; 3] = [Choice::Wasl, Choice::End, Choice::Ha];
 
+    /// How many options the choice has: a site takes an option below this.
+    /// Every choice of this revision has two.
+    pub const fn options(self) -> u8 {
+        2
+    }
+
     /// The choice's id in `spec/orthography/kitaba-v1.md`.
     pub const fn id(self) -> &'static str {
         match self {
@@ -811,7 +817,7 @@ impl Pass<'_> {
     fn choose(&mut self, i: usize, choice: Choice) -> Result<u8, Error> {
         let l = self.letters[i];
         let taken = self.choices.get(self.out.sites.len()).map_or(0, |c| *c);
-        if taken > 1 {
+        if taken >= choice.options() {
             return Err(Error {
                 fault: Fault::Choices,
                 start: 0,
