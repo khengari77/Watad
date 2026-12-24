@@ -151,7 +151,10 @@ anywhere else, also as `cfg!` and in a macro body:
 - `cfg(test)` and `cfg_attr(not(test), no_std)`;
 - `cfg(verus_keep_ghost)` on `use vstd::prelude::*;` and on a `struct` or
   `enum`, only at module level: the top of a file, or of a `mod` or `verus!`
-  body there, not in a fn body or block;
+  body there, not in a fn body or block. The struct or enum may hold no block:
+  no `{ .. }` but its body and its variants' bodies, since an `impl` in an
+  array length, a discriminant or a const argument is global and would give
+  Verus a method that shipped code does not have;
 - `cfg(not(verus_keep_ghost))` on `use verus_builtin_macros::verus;`;
 - these two only as outer attributes, `#[..]`: an inner `#![..]` would cover
   the whole module, not the item after it;

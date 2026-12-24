@@ -135,16 +135,17 @@ const FORMS: [&str; 5] = [
 ];
 
 /// Allowed as an outer attribute at module level (the top of a file, or of a
-/// `mod` or `verus!` body there) on [`PRELUDE`] and on an item that opens with one of
-/// [`GHOST_ITEMS`]: a type that only Verus sees. In a fn body a block-scope
-/// item would shadow the module-level name shipped code calls, and any other
-/// import could bring in a trait whose method wins over the one cargo calls.
+/// `mod` or `verus!` body there) on [`PRELUDE`] and on an item that opens
+/// with one of [`GHOST_ITEMS`] and holds no block ([`blockless`]): a type
+/// that only Verus sees. In a fn body a block-scope item would shadow the
+/// module-level name shipped code calls, and any other import could bring in
+/// a trait whose method wins over the one cargo calls.
 const GHOST: &str = "cfg ( verus_keep_ghost )";
 const GHOST_ITEMS: [&str; 2] = ["struct", "enum"];
 const PRELUDE: &str = "use vstd : : prelude : : * ;";
 
-/// Allowed as an outer attribute on [`VERUS_IMPORT`] alone: Verus has `verus!` built in, so only
-/// cargo needs the import.
+/// Allowed as an outer attribute on [`VERUS_IMPORT`] alone: Verus has
+/// `verus!` built in, so only cargo needs the import.
 const IMPORT: &str = "cfg ( not ( verus_keep_ghost ) )";
 const VERUS_IMPORT: &str = "use verus_builtin_macros : : verus ;";
 
@@ -271,6 +272,59 @@ fn opens_attribute(before: &[TokenTree]) -> Option<bool> {
     matches!(before.last(), Some(TokenTree::Punct(p)) if p.as_char() == '#').then_some(inner)
 }
 
+/// True if `tokens` hold a `{ .. }` group, at any depth.
+fn braced(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|t| match t {
+        TokenTree::Group(g) => g.delimiter() == Delimiter::Brace || braced(g.stream()),
+        _ => false,
+    })
+}
+
+/// True if the struct or enum that starts `after` holds no block (no
+/// `{ .. }` but its body and its variants' bodies) and ends with that body
+/// or a `;`. An item in a block, such as an array length, a discriminant or
+/// a const argument, is still a crate item, and an `impl` there is global:
+/// under [`GHOST`] it would give Verus a method that shipped code does not
+/// have.
+fn blockless(after: &[TokenTree]) -> bool {
+    for (i, t) in after.iter().enumerate() {
+        match t {
+            TokenTree::Punct(p) if p.as_char() == ';' => return true,
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => {
+                // After `<`, `,` or `=` a brace group is a const argument or
+                // default, not the body.
+                let block = matches!(&after[..i], [.., TokenTree::Punct(p)]
+                    if matches!(p.as_char(), '<' | ',' | '='));
+                return !block && bodies(g.stream());
+            }
+            TokenTree::Group(g) if braced(g.stream()) => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// True if `body`, a struct's or enum's, holds no `{ .. }` but a variant's
+/// own body, right after its name, and nothing braced inside that.
+fn bodies(body: TokenStream) -> bool {
+    let body: Vec<_> = body.into_iter().collect();
+    body.iter().enumerate().all(|(i, t)| match t {
+        TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => {
+            let variant = match &body[..i] {
+                [TokenTree::Ident(_)] => true,
+                [.., TokenTree::Punct(p), TokenTree::Ident(_)] => p.as_char() == ',',
+                [.., TokenTree::Group(a), TokenTree::Ident(_)] => {
+                    a.delimiter() == Delimiter::Bracket
+                }
+                _ => false,
+            };
+            variant && !braced(g.stream())
+        }
+        TokenTree::Group(g) => !braced(g.stream()),
+        _ => true,
+    })
+}
+
 /// True if `attr`, the bracketed part of an attribute, is a condition a
 /// proved crate may put before `after`. `module` is true at module level.
 /// An inner attribute covers the whole enclosing module, not the item after
@@ -279,7 +333,8 @@ fn permitted(attr: &Group, after: &[TokenTree], module: bool, inner: bool) -> bo
     let form = spelled(attr.stream());
     let import = spelled(after.iter().take(6).cloned());
     let ghost = spelled(after.iter().take(9).cloned()) == PRELUDE
-        || keyword(after).is_some_and(|k| GHOST_ITEMS.iter().any(|g| k == *g));
+        || (keyword(after).is_some_and(|k| GHOST_ITEMS.iter().any(|g| k == *g))
+            && blockless(after));
     FORMS.iter().any(|f| form == *f)
         || (!inner && module && form == GHOST && ghost)
         || (!inner && form == IMPORT && import == VERUS_IMPORT)
@@ -1053,6 +1108,10 @@ pub open spec fn s() -> bool { true }
 #[cfg_attr(verus_keep_ghost, verifier::rlimit(105))]
 proof fn p() {}
 }
+#[cfg(verus_keep_ghost)]
+pub enum F<T: Copy, const N: usize> where T: Clone { A { x: [T; N] }, #[doc = \"b\"] B(u8), #[doc = \"c\"] D { y: u8 }, C }
+#[cfg(verus_keep_ghost)] struct P<const N: usize>([u8; N]);
+pub fn z() -> u8 { { 1 } }
 #[cfg(test)]
 mod tests { use super::*; }
 mod tested { #![cfg(test)] }
@@ -1105,21 +1164,41 @@ impl S { #[cfg(verus_keep_ghost)] fn i() {} }
 mod m { #![cfg(verus_keep_ghost)] struct S; }
 mod n { #![cfg(not(verus_keep_ghost))] use verus_builtin_macros::verus; }
 verus! { #(cfg(verus_keep_ghost)) struct S; }
+#[cfg(verus_keep_ghost)] struct L([u8; { impl S { fn m(&self) -> u8 { 1 } } 1 }]);
+#[cfg(verus_keep_ghost)] enum D { A = { impl S { fn m(&self) -> u8 { 1 } } 0 } }
+#[cfg(verus_keep_ghost)] struct N<const K: usize = { 1 }>([u8; { impl S {} 1 }]);
+#[cfg(verus_keep_ghost)] enum V { A { x: [u8; { impl S {} 1 }] } }
+#[cfg(verus_keep_ghost)] enum U { A([u8; { impl S {} 1 }]) }
+#[cfg(verus_keep_ghost)] enum Q { A = X {} }
+verus! { #[cfg(verus_keep_ghost)] struct G([u8; { impl S { fn m(&self) -> (r: u8) ensures r == 1 { 1 } } 1 }]); }
 ";
         let found = proved(other);
         let count = |line| found.iter().filter(|f| **f == (line, CONDITION)).count();
-        let counts: Vec<_> = (1..=44).map(count).collect();
+        let counts: Vec<_> = (1..=50).map(count).collect();
         assert_eq!(
             counts,
             [
                 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 0, 2, 2, 2, 0, 2, 0, 2, 0, 2,
-                2, 2, 2, 2, 2, 3, 0, 2, 2, 0, 2, 2, 2, 2, 2, 0
+                2, 2, 2, 2, 2, 3, 0, 2, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
             ]
         );
         let rest: Vec<_> = found.iter().filter(|f| f.1 != CONDITION).collect();
         assert_eq!(rest, [&(10, PATH), &(24, UNREAD), &(43, UNREAD)]);
         // Outside the proved crates, conditions are not this tool's business.
         assert_eq!(lines("#[cfg(windows)] pub fn os() {}"), []);
+    }
+
+    #[test]
+    fn a_type_must_end_to_count_as_blockless() {
+        let tokens = |s: &str| {
+            s.parse::<TokenStream>()
+                .unwrap()
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        assert!(blockless(&tokens("struct S;")));
+        assert!(blockless(&tokens("struct S { x: u8 }")));
+        assert!(!blockless(&tokens("struct S")));
     }
 
     #[test]
