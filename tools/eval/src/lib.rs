@@ -1,14 +1,15 @@
 //! The evaluation harness of issue #1, phase 4: text → beats → meter, measured
 //! against a gold file.
 //!
-//! Each verse is read three ways. `gold` takes the gold beats as they are, so
+//! Each verse is read four ways. `gold` takes the gold beats as they are, so
 //! its meter figures are what recognition does with right beats. `kitaba`
 //! converts each hemistich with [`watad_kitaba::convert`] under the default
-//! choices. `naive` is the baseline of issue #1: a letter with a vowel or
-//! tanwin is `/` and every other letter is `0`, with no rules. Each pair of
-//! hemistichs then goes through [`watad_matcher::recognize`] over the sixteen
-//! usage profiles, with no caller-supplied context, as the end-to-end test of
-//! `watad-kitaba` does.
+//! choices. `enumerated` scans every reading the choice sites allow, with
+//! [`watad_taqti::scan`]. `naive` is the baseline of issue #1: a letter with a
+//! vowel or tanwin is `/` and every other letter is `0`, with no rules. Each
+//! pair of hemistichs then goes through [`watad_matcher::recognize`] over the
+//! sixteen usage profiles, with no caller-supplied context, as the end-to-end
+//! test of `watad-kitaba` does.
 //!
 //! Nothing here reads the network. The gold format is described in
 //! `tools/eval/README.md`.
@@ -152,21 +153,59 @@ pub struct Read {
 /// Why a hemistich has no beats: the kitaba fault and the text it names.
 pub type Failure = (Fault, String);
 
+/// A kitaba reading's beats, with the rule of each.
+fn traced(reading: &watad_kitaba::Reading) -> Read {
+    Read {
+        beats: reading.beats(),
+        rules: Some(
+            reading
+                .steps
+                .iter()
+                .filter(|s| s.beat.is_some())
+                .map(|s| s.rule.id())
+                .collect(),
+        ),
+    }
+}
+
+/// The kitaba fault of `e` and the text it names.
+fn failure(text: &str, e: watad_kitaba::Error) -> Failure {
+    (e.fault, text.get(e.start..e.end).unwrap_or("").into())
+}
+
 /// One hemistich through [`watad_kitaba::convert`] under the default choices.
 pub fn kitaba(text: &str) -> Result<Read, Failure> {
-    match watad_kitaba::convert(text, &[]) {
-        Ok(reading) => Ok(Read {
-            beats: reading.beats(),
-            rules: Some(
-                reading
-                    .steps
-                    .iter()
-                    .filter(|s| s.beat.is_some())
-                    .map(|s| s.rule.id())
-                    .collect(),
-            ),
-        }),
-        Err(e) => Err((e.fault, text.get(e.start..e.end).unwrap_or("").into())),
+    watad_kitaba::convert(text, &[])
+        .map(|reading| traced(&reading))
+        .map_err(|e| failure(text, e))
+}
+
+/// Why a hemistich has no readings to enumerate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unread {
+    /// Kitaba refused a reading: the fault and the text it names.
+    Fault(Failure),
+    /// The hemistich alone has more choice sites than [`watad_taqti::CAP`].
+    TooMany(usize),
+}
+
+impl Unread {
+    /// The outcome of a verse with this hemistich.
+    pub fn outcome(&self) -> Outcome {
+        match self {
+            Unread::Fault((f, _)) => Outcome::Error(*f),
+            Unread::TooMany(sites) => Outcome::TooMany(*sites),
+        }
+    }
+}
+
+/// Every reading of one hemistich, as [`watad_taqti::Policy::readings`] gives them
+/// with the whole cap as budget.
+pub fn enumerate(text: &str) -> Result<Vec<Read>, Unread> {
+    match watad_taqti::Policy::DEFAULT.readings(text, watad_taqti::CAP) {
+        Ok(watad_taqti::Readings::All(all)) => Ok(all.iter().map(traced).collect()),
+        Ok(watad_taqti::Readings::TooMany(sites)) => Err(Unread::TooMany(sites)),
+        Err(e) => Err(Unread::Fault(failure(text, e))),
     }
 }
 
@@ -260,11 +299,14 @@ pub enum Outcome {
     Certified(MeterName),
     /// Several meters fit, in profile order.
     Ambiguous(Vec<MeterName>),
+    /// The verse has this many choice sites, more than
+    /// [`watad_taqti::CAP`]; nothing was scanned.
+    TooMany(usize),
 }
 
 impl Outcome {
-    /// One line: `certified الطويل`, `ambiguous الرجز الكامل`, `none`, or
-    /// `error Unsupported`.
+    /// One line: `certified الطويل`, `ambiguous الرجز الكامل`, `none`,
+    /// `too many 13`, or `error Unsupported`.
     pub fn describe(&self) -> String {
         match self {
             Outcome::Error(fault) => format!("error {fault:?}"),
@@ -274,6 +316,7 @@ impl Outcome {
                 let names: Vec<_> = ms.iter().map(|m| m.name_ar()).collect();
                 format!("ambiguous {}", names.join(" "))
             }
+            Outcome::TooMany(sites) => format!("too many {sites}"),
         }
     }
 }
@@ -303,30 +346,71 @@ pub fn recognize(
     })
 }
 
+/// What [`watad_taqti::scan`] says of a verse given as text, how many
+/// readings it scanned, and how many of those fit a profile.
+pub fn scan(
+    profiles: &[MeterProfile],
+    text: &[String; 2],
+) -> Result<(Outcome, usize, usize), String> {
+    let scope = Scope {
+        context: 0,
+        initial: false,
+    };
+    let result = match watad_taqti::scan(profiles, scope, &text[0], &text[1]) {
+        Ok(result) => result,
+        Err(watad_taqti::Error::Text { error, .. }) => {
+            return Ok((Outcome::Error(error.fault), 0, 0));
+        }
+        Err(watad_taqti::Error::Profile(e)) => return Err(e.to_string()),
+    };
+    let outcome = match result.outcome {
+        watad_taqti::Outcome::Certified(m) => Outcome::Certified(m),
+        watad_taqti::Outcome::Ambiguous(ms) => Outcome::Ambiguous(ms),
+        watad_taqti::Outcome::None => Outcome::None,
+        watad_taqti::Outcome::TooMany { sites } => Outcome::TooMany(sites),
+    };
+    let fitting = result
+        .candidates
+        .iter()
+        .filter(|c| !c.matches.is_empty())
+        .count();
+    Ok((outcome, result.candidates.len(), fitting))
+}
+
 /// The ways a verse is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum System {
     Gold,
     Kitaba,
+    Enumerated,
     Naive,
 }
 
 impl System {
     /// In the order of the report's columns.
-    pub const ALL: [System; 3] = [System::Gold, System::Kitaba, System::Naive];
+    pub const ALL: [System; 4] = [
+        System::Gold,
+        System::Kitaba,
+        System::Enumerated,
+        System::Naive,
+    ];
 
-    /// Hemistich `half` of `verse`.
-    pub fn read(self, verse: &Verse, half: usize) -> Result<Read, Failure> {
+    /// Hemistich `half` of `verse`: one reading, or every reading for
+    /// [`System::Enumerated`].
+    pub fn read(self, verse: &Verse, half: usize) -> Result<Vec<Read>, Unread> {
         match self {
-            System::Gold => Ok(Read {
+            System::Gold => Ok(vec![Read {
                 beats: verse.gold[half].clone(),
                 rules: None,
-            }),
-            System::Kitaba => kitaba(&verse.text[half]),
-            System::Naive => Ok(Read {
+            }]),
+            System::Kitaba => kitaba(&verse.text[half])
+                .map(|read| vec![read])
+                .map_err(Unread::Fault),
+            System::Enumerated => enumerate(&verse.text[half]),
+            System::Naive => Ok(vec![Read {
                 beats: naive(&verse.text[half]),
                 rules: None,
-            }),
+            }]),
         }
     }
 }
@@ -337,9 +421,12 @@ pub struct Score {
     pub hemistichs: usize,
     /// Hemistichs with beats.
     pub read: usize,
-    /// Hemistichs whose beats equal the gold.
+    /// Hemistichs whose beats equal the gold; for `enumerated`, hemistichs
+    /// with a reading whose beats equal the gold.
     pub exact: usize,
-    /// Edits from the read beats to the gold, over the hemistichs read.
+    /// Edits from the read beats to the gold, over the hemistichs read; for
+    /// `enumerated`, from the reading closest to the gold, the first in
+    /// enumeration order on a tie.
     pub edits: usize,
     /// Gold beats of the hemistichs read.
     pub gold_beats: usize,
@@ -352,7 +439,12 @@ pub struct Score {
     pub ambiguous_with_label: usize,
     pub none: usize,
     pub error: usize,
-    /// Hemistichs without beats, by kitaba fault.
+    pub too_many: usize,
+    /// Pairs of hemistich readings recognized, over all verses.
+    pub readings: usize,
+    /// Those of [`Score::readings`] that fit a profile.
+    pub fitting: usize,
+    /// Hemistichs without beats, by kitaba fault, or `TooMany`.
     pub faults: BTreeMap<String, usize>,
     /// Edits, by the rule id of the read beat, or `missing`.
     pub rules: BTreeMap<String, usize>,
@@ -373,6 +465,7 @@ pub struct Row {
     pub label: String,
     pub gold: String,
     pub kitaba: String,
+    pub enumerated: String,
     pub naive: String,
 }
 
@@ -384,6 +477,7 @@ pub struct Summary {
     pub verses: usize,
     pub gold: Score,
     pub kitaba: Score,
+    pub enumerated: Score,
     pub naive: Score,
     pub majority: Option<Majority>,
     pub rows: Vec<Row>,
@@ -434,9 +528,22 @@ pub fn score_verse(
         let gold = &verse.gold[half];
         let note = |what: String| format!("{} {}: {what}", verse.id, HALVES[half]);
         match read {
-            Ok(read) => {
+            Ok(reads) => {
                 score.read += 1;
-                let ops = align(&read.beats, gold);
+                // The reading closest to the gold, the first on a tie.
+                let mut best: Option<(&Read, Vec<Op>)> = None;
+                for read in reads {
+                    let ops = align(&read.beats, gold);
+                    if best
+                        .as_ref()
+                        .is_none_or(|(_, b)| distance(&ops) < distance(b))
+                    {
+                        best = Some((read, ops));
+                    }
+                }
+                let Some((read, ops)) = best else {
+                    continue;
+                };
                 score.edits += distance(&ops);
                 score.gold_beats += gold.len();
                 if read.beats == *gold {
@@ -454,24 +561,42 @@ pub fn score_verse(
                     }
                 }
             }
-            Err((f, at)) => {
+            Err(Unread::Fault((f, at))) => {
                 *score.faults.entry(format!("{f:?}")).or_default() += 1;
-                notes.push(note(format!("{f:?} at «{at}»")));
+                if system == System::Kitaba {
+                    notes.push(note(format!("{f:?} at «{at}»")));
+                }
+            }
+            Err(Unread::TooMany(_)) => {
+                *score.faults.entry("TooMany".into()).or_default() += 1;
             }
         }
     }
-    let outcome = match &reads {
-        [Ok(sadr), Ok(ajuz)] => recognize(profiles, &sadr.beats, &ajuz.beats)?,
-        [Err((f, _)), _] | [_, Err((f, _))] => Outcome::Error(*f),
+    let outcome = if system == System::Enumerated {
+        let (outcome, readings, fitting) = scan(profiles, &verse.text)?;
+        score.readings += readings;
+        score.fitting += fitting;
+        outcome
+    } else {
+        match &reads {
+            [Ok(sadr), Ok(ajuz)] => {
+                score.readings += 1;
+                recognize(profiles, &sadr[0].beats, &ajuz[0].beats)?
+            }
+            [Err(e), _] | [_, Err(e)] => e.outcome(),
+        }
     };
     match &outcome {
         Outcome::Error(_) => score.error += 1,
         Outcome::None => score.none += 1,
+        Outcome::TooMany(_) => score.too_many += 1,
         Outcome::Certified(m) => {
+            score.fitting += usize::from(system != System::Enumerated);
             score.certified += 1;
             score.certified_right += usize::from(*m == verse.meter);
         }
         Outcome::Ambiguous(ms) => {
+            score.fitting += usize::from(system != System::Enumerated);
             score.ambiguous += 1;
             score.ambiguous_with_label += usize::from(ms.contains(&verse.meter));
         }
@@ -485,7 +610,7 @@ pub fn evaluate(
     verses: &[Verse],
     profiles: &[MeterProfile],
 ) -> Result<Summary, String> {
-    let mut scores = [Score::default(), Score::default(), Score::default()];
+    let mut scores: [Score; 4] = Default::default();
     let mut rows = Vec::new();
     let mut disagreements = Vec::new();
     for verse in verses {
@@ -494,21 +619,24 @@ pub fn evaluate(
             let outcome = score_verse(system, verse, profiles, score, &mut disagreements)?;
             outcomes.push(outcome.describe());
         }
-        let [gold, kitaba, naive] = <[String; 3]>::try_from(outcomes).expect("three systems");
+        let [gold, kitaba, enumerated, naive] =
+            <[String; 4]>::try_from(outcomes).expect("four systems");
         rows.push(Row {
             id: verse.id.clone(),
             label: verse.meter.name_ar().into(),
             gold,
             kitaba,
+            enumerated,
             naive,
         });
     }
-    let [gold, kitaba, naive] = scores;
+    let [gold, kitaba, enumerated, naive] = scores;
     Ok(Summary {
         file: file.into(),
         verses: verses.len(),
         gold,
         kitaba,
+        enumerated,
         naive,
         majority: majority(verses),
         rows,
@@ -530,14 +658,18 @@ type Line = (&'static str, fn(&Score) -> String);
 /// The plain report.
 pub fn report(s: &Summary) -> String {
     let mut out = String::new();
-    let systems = [&s.gold, &s.kitaba, &s.naive];
+    let systems = [&s.gold, &s.kitaba, &s.enumerated, &s.naive];
     let _ = writeln!(
         out,
         "watad-eval · {} · {} verses · no split by diacritic density yet\n",
         s.file, s.verses
     );
-    let _ = writeln!(out, "{:<30}{:<20}{:<20}naive", "", "gold", "kitaba");
-    let lines: [Line; 9] = [
+    let _ = writeln!(
+        out,
+        "{:<30}{:<20}{:<20}{:<20}naive",
+        "", "gold", "kitaba", "enumerated"
+    );
+    let lines: [Line; 12] = [
         ("hemistichs read", |x| ratio(x.read, x.hemistichs)),
         ("exact hemistich beats", |x| ratio(x.exact, x.hemistichs)),
         ("beat edits / gold beats", |x| ratio(x.edits, x.gold_beats)),
@@ -545,6 +677,11 @@ pub fn report(s: &Summary) -> String {
         ("ambiguous", |x| ratio(x.ambiguous, x.verses)),
         ("none", |x| ratio(x.none, x.verses)),
         ("error", |x| ratio(x.error, x.verses)),
+        ("too many readings", |x| ratio(x.too_many, x.verses)),
+        ("readings scanned", |x| x.readings.to_string()),
+        ("readings that fit a meter", |x| {
+            ratio(x.fitting, x.readings)
+        }),
         ("meter right when certified", |x| {
             ratio(x.certified_right, x.certified)
         }),
@@ -556,7 +693,7 @@ pub fn report(s: &Summary) -> String {
         let _ = write!(out, "{name:<30}");
         for (k, x) in systems.iter().enumerate() {
             let cell = f(x);
-            if k < 2 {
+            if k + 1 < systems.len() {
                 let _ = write!(out, "{cell:<20}");
             } else {
                 let _ = writeln!(out, "{cell}");
@@ -585,6 +722,16 @@ pub fn report(s: &Summary) -> String {
         counts(&s.kitaba.faults)
     );
     let _ = writeln!(out, "kitaba edits by rule: {}", counts(&s.kitaba.rules));
+    let _ = writeln!(
+        out,
+        "enumerated faults by hemistich: {}",
+        counts(&s.enumerated.faults)
+    );
+    let _ = writeln!(
+        out,
+        "enumerated edits by rule (closest reading): {}",
+        counts(&s.enumerated.rules)
+    );
     let _ = writeln!(out, "\nkitaba disagreements:");
     if s.disagreements.is_empty() {
         let _ = writeln!(out, "  none");
@@ -592,12 +739,12 @@ pub fn report(s: &Summary) -> String {
     for d in &s.disagreements {
         let _ = writeln!(out, "  {d}");
     }
-    let _ = writeln!(out, "\nverses (label: gold | kitaba | naive):");
+    let _ = writeln!(out, "\nverses (label: gold | kitaba | enumerated | naive):");
     for r in &s.rows {
         let _ = writeln!(
             out,
-            "  {} ({}): {} | {} | {}",
-            r.id, r.label, r.gold, r.kitaba, r.naive
+            "  {} ({}): {} | {} | {} | {}",
+            r.id, r.label, r.gold, r.kitaba, r.enumerated, r.naive
         );
     }
     out
@@ -884,6 +1031,8 @@ mod tests {
                 verses: 1,
                 certified: 1,
                 certified_right: 1,
+                readings: 1,
+                fitting: 1,
                 ..Score::default()
             }
         );
@@ -1008,28 +1157,33 @@ mod tests {
         let expected = "\
 watad-eval · seed.tsv · 2 verses · no split by diacritic density yet
 
-                              gold                kitaba              naive
-hemistichs read               4/4 (100.0%)        3/4 (75.0%)         4/4 (100.0%)
-exact hemistich beats         4/4 (100.0%)        2/4 (50.0%)         0/4 (0.0%)
-beat edits / gold beats       0/47 (0.0%)         3/46 (6.5%)         9/47 (19.1%)
-certified                     1/2 (50.0%)         1/2 (50.0%)         0/2 (0.0%)
-ambiguous                     0/2 (0.0%)          0/2 (0.0%)          0/2 (0.0%)
-none                          1/2 (50.0%)         0/2 (0.0%)          2/2 (100.0%)
-error                         0/2 (0.0%)          1/2 (50.0%)         0/2 (0.0%)
-meter right when certified    1/1 (100.0%)        1/1 (100.0%)        0/0
-label among ambiguous         0/0                 0/0                 0/0
+                              gold                kitaba              enumerated          naive
+hemistichs read               4/4 (100.0%)        3/4 (75.0%)         3/4 (75.0%)         4/4 (100.0%)
+exact hemistich beats         4/4 (100.0%)        2/4 (50.0%)         2/4 (50.0%)         0/4 (0.0%)
+beat edits / gold beats       0/47 (0.0%)         3/46 (6.5%)         2/46 (4.3%)         9/47 (19.1%)
+certified                     1/2 (50.0%)         1/2 (50.0%)         1/2 (50.0%)         0/2 (0.0%)
+ambiguous                     0/2 (0.0%)          0/2 (0.0%)          0/2 (0.0%)          0/2 (0.0%)
+none                          1/2 (50.0%)         0/2 (0.0%)          0/2 (0.0%)          2/2 (100.0%)
+error                         0/2 (0.0%)          1/2 (50.0%)         1/2 (50.0%)         0/2 (0.0%)
+too many readings             0/2 (0.0%)          0/2 (0.0%)          0/2 (0.0%)          0/2 (0.0%)
+readings scanned              2                   1                   4                   2
+readings that fit a meter     1/2 (50.0%)         1/1 (100.0%)        1/4 (25.0%)         0/2 (0.0%)
+meter right when certified    1/1 (100.0%)        1/1 (100.0%)        1/1 (100.0%)        0/0
+label among ambiguous         0/0                 0/0                 0/0                 0/0
 
 majority meter baseline (الطويل): 1/2 (50.0%)
 kitaba faults by hemistich: Unsupported 1
 kitaba edits by rule: K01 1, K05 1, K17 1
+enumerated faults by hemistich: Unsupported 1
+enumerated edits by rule (closest reading): K01 1, K05 1
 
 kitaba disagreements:
   x صدر: Unsupported at «لَكُنْ»
   x عجز: read /0/0, gold /
 
-verses (label: gold | kitaba | naive):
-  imru (الطويل): certified الطويل | certified الطويل | none
-  x (الهزج): none | error Unsupported | none
+verses (label: gold | kitaba | enumerated | naive):
+  imru (الطويل): certified الطويل | certified الطويل | certified الطويل | none
+  x (الهزج): none | error Unsupported | error Unsupported | none
 ";
         assert_eq!(report(&summary), expected);
         let json = json(&summary);
@@ -1039,6 +1193,8 @@ verses (label: gold | kitaba | naive):
         assert_eq!(value["kitaba"]["faults"]["Unsupported"], 1);
         assert_eq!(value["majority"]["meter"], "الطويل");
         assert_eq!(value["rows"][1]["kitaba"], "error Unsupported");
+        assert_eq!(value["enumerated"]["readings"], 4);
+        assert_eq!(value["rows"][0]["enumerated"], "certified الطويل");
         assert_eq!(value["disagreements"][1], "x عجز: read /0/0, gold /");
     }
 
@@ -1048,9 +1204,115 @@ verses (label: gold | kitaba | naive):
         let rows = [row("imru", "الطويل", [SADR, AJUZ], GOLD)];
         let summary = evaluate("s", &gold(&rows).unwrap(), &p).unwrap();
         let text = report(&summary);
-        assert!(text.contains("kitaba faults by hemistich: none\nkitaba edits by rule: none\n\nkitaba disagreements:\n  none\n"), "{text}");
+        let none = "kitaba faults by hemistich: none\nkitaba edits by rule: none\n\
+                    enumerated faults by hemistich: none\n\
+                    enumerated edits by rule (closest reading): none\n\n\
+                    kitaba disagreements:\n  none\n";
+        assert!(text.contains(none), "{text}");
         let empty = evaluate("s", &[], &p).unwrap();
         assert!(!report(&empty).contains("majority"));
+    }
+
+    /// A hemistich of `n` choice sites: n - 1 of C3 and the C2 at its end.
+    fn sites(n: usize) -> String {
+        vec!["لَهُ"; n].join(" ")
+    }
+
+    #[test]
+    fn enumerate_gives_every_reading_or_says_why_not() {
+        let reads = enumerate("قَالَ").unwrap();
+        let beats: Vec<_> = reads.iter().map(|r| r.beats.clone()).collect();
+        assert_eq!(beats, [b("/0/0"), b("/0/")]);
+        assert_eq!(reads[0].rules, Some(vec!["K01", "K05", "K01", "K17"]));
+        let over = watad_taqti::CAP + 1;
+        assert_eq!(enumerate(&sites(over)), Err(Unread::TooMany(over)));
+        let refused = Unread::Fault((Fault::Unsupported, "لَكُنْ".into()));
+        assert_eq!(enumerate("لَكُنْ قَالَ"), Err(refused));
+    }
+
+    #[test]
+    fn an_unread_hemistich_gives_the_verse_its_outcome() {
+        let fault = Unread::Fault((Fault::Marks, "x".into()));
+        assert_eq!(fault.outcome(), Outcome::Error(Fault::Marks));
+        assert_eq!(Unread::TooMany(13).outcome(), Outcome::TooMany(13));
+        assert_eq!(Outcome::TooMany(13).describe(), "too many 13");
+    }
+
+    #[test]
+    fn scan_counts_the_readings_and_those_that_fit() {
+        let p = profiles();
+        let text = |a: &str, b: &str| [a.to_string(), b.to_string()];
+        let tawil = scan(&p, &text(SADR, AJUZ)).unwrap();
+        assert_eq!(tawil, (Outcome::Certified(MeterName::Tawil), 4, 1));
+        let rajaz = "فِي أَبْحُرِ الْأَرْجَازِ بَحْرٌ يَسْهُلُ";
+        let feet = "مُسْتَفْعِلُنْ مُسْتَفْعِلُنْ مُسْتَفْعِلُ";
+        let both = Outcome::Ambiguous(vec![MeterName::Kamil, MeterName::Rajaz]);
+        assert_eq!(scan(&p, &text(rajaz, feet)).unwrap(), (both, 4, 1));
+        assert_eq!(
+            scan(&p, &text("قَالَ", "قَالَ")).unwrap(),
+            (Outcome::None, 4, 0)
+        );
+        let refused = Outcome::Error(Fault::Unsupported);
+        assert_eq!(scan(&p, &text("قَالَ", "لَكُنْ")).unwrap(), (refused, 0, 0));
+        let over = watad_taqti::CAP + 1;
+        assert_eq!(
+            scan(&p, &text(&sites(over), "قَالَ")).unwrap(),
+            (Outcome::TooMany(over + 1), 0, 0)
+        );
+    }
+
+    #[test]
+    fn the_enumerated_column_scores_the_closest_reading() {
+        let p = profiles();
+        // قَالَ reads /0/0 or /0/. Against /0//, each is one edit away:
+        // the first, /0/0, is kept, and its change is blamed on K17.
+        let rows = [row("v", "الطويل", ["قَالَ", "قَالَ"], ["/0//", "/0/"])];
+        let verse = gold(&rows).unwrap().remove(0);
+        let mut score = Score::default();
+        let mut notes = Vec::new();
+        let outcome = score_verse(System::Enumerated, &verse, &p, &mut score, &mut notes).unwrap();
+        assert_eq!(outcome, Outcome::None);
+        assert_eq!((score.read, score.exact, score.edits), (2, 1, 1));
+        let rules: Vec<_> = score.rules.into_iter().collect();
+        assert_eq!(rules, [("K17".to_string(), 1)]);
+        assert_eq!((score.readings, score.fitting, score.none), (4, 0, 1));
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn the_enumerated_column_counts_its_faults_and_too_many_without_notes() {
+        let p = profiles();
+        let over = watad_taqti::CAP + 1;
+        let rows = [
+            row("t", "الطويل", [&sites(over), "قَالَ"], ["/", "/"]),
+            row("e", "الطويل", ["قَالَ", "لَكُنْ"], ["/", "/"]),
+        ];
+        let verses = gold(&rows).unwrap();
+        let mut score = Score::default();
+        let mut notes = Vec::new();
+        let outcomes: Vec<_> = verses
+            .iter()
+            .map(|v| score_verse(System::Enumerated, v, &p, &mut score, &mut notes).unwrap())
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                Outcome::TooMany(over + 1),
+                Outcome::Error(Fault::Unsupported)
+            ]
+        );
+        assert_eq!((score.too_many, score.error, score.read), (1, 1, 2));
+        let faults: Vec<_> = score.faults.into_iter().collect();
+        let expected = [("TooMany".to_string(), 1), ("Unsupported".to_string(), 1)];
+        assert_eq!(faults, expected);
+        assert_eq!((score.readings, score.fitting), (0, 0));
+        assert!(notes.is_empty());
+        // The other columns count one reading for each verse they read.
+        let mut gold_score = Score::default();
+        for v in &verses {
+            score_verse(System::Gold, v, &p, &mut gold_score, &mut notes).unwrap();
+        }
+        assert_eq!((gold_score.readings, gold_score.fitting), (2, 0));
     }
 
     fn temp(name: &str) -> std::path::PathBuf {

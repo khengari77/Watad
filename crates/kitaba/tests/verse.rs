@@ -91,6 +91,10 @@ fn a_choice_vector_must_fit_the_sites() {
     assert_eq!(convert("كَافَّةً", &[2]), choices);
     assert_eq!(convert("", &[0]), choices);
     assert!(convert("", &[]).unwrap().steps.is_empty());
+    // Every choice of this revision has two options, 0 and 1.
+    for choice in Choice::ALL {
+        assert_eq!(choice.options(), 2, "{choice:?}");
+    }
 }
 
 #[test]

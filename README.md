@@ -33,9 +33,10 @@ Input is **explicit prosodic beats**: `/` or `1` for متحرك, and `0` for س�
 not show how they are read (هذا، الله، عمرو …). It reports an error where the
 tables have no rule, and for a list of such words that the lexical table
 does not cover. Where the marks allow two readings it takes a stated default
-unless the caller chooses. It is a library only: the CLI still takes beats.
-Text with missing marks is outside its contract, and some of it is read
-wrongly without an error.
+unless the caller chooses. `watad-taqti` tries every reading those choices
+allow and reports one meter, several, none, or too many readings to try;
+`watad scan-text` runs it on a verse. Text with missing marks is outside the
+contract, and some of it is read wrongly without an error.
 
 ## Quick start
 
@@ -46,6 +47,7 @@ run these commands from the repository:
 cargo run -p watad-cli -- meters
 cargo run -p watad-cli -- example الهزج
 cargo run -p watad-cli -- scan '//0/0/0 //0/0/0' '//0/0/0 //0/0/0' --meter الهزج
+cargo run -p watad-cli -- scan-text 'قِفَا نَبْكِ مِنْ ذِكْرَى حَبِيبٍ وَمَنْزِلِ' 'بِسِقْطِ اللِّوَى بَيْنَ الدَّخُولِ فَحَوْمَلِ'
 ```
 
 For a poem, save one verse per line in `poem.beats`:
@@ -74,6 +76,7 @@ Usage profiles and circle profiles are distinct authorities.
 | `watad-matcher` | Beat parsing, verse recognition, and explanations |
 | `watad-qasida` | Whole-poem recognition and certificate replay |
 | `watad-kitaba` | Fully vocalized text to beats, with a replayable trace |
+| `watad-taqti` | Every reading of a vocalized verse, scanned and classified |
 
 Runnable examples and generated symbol documentation:
 
@@ -112,9 +115,9 @@ Allocation failure and process resource limits remain environmental limits.
 ## Evaluation
 
 `cargo run -p watad-eval` measures text → beats → meter on a gold file and
-prints the baselines of issue #1 beside `watad-kitaba`: exact hemistich beats,
-beat edit distance, and certified, ambiguous, none and error rates with meter
-accuracy on the certified verses. It runs offline on a 27-verse seed that is
+prints the baselines of issue #1 beside `watad-kitaba` and `watad-taqti`:
+exact hemistich beats, beat edit distance, and certified, ambiguous, none,
+error and too-many-readings rates with meter accuracy on the certified verses. It runs offline on a 27-verse seed that is
 machine-derived and checked by recognition, not read by people, so it cannot
 yet say whether the rule table matches recitation. See
 [its README](tools/eval/README.md).

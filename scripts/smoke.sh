@@ -20,6 +20,7 @@ run cargo run -q --locked -p watad-qasida --example poem
 run cargo run -q --locked -p watad-cli -- meters
 run cargo run -q --locked -p watad-cli -- example الهزج
 run cargo run -q --locked -p watad-cli -- scan '//0/0/0 //0/0/0' '//0/0/0 //0/0/0' --meter الهزج
+run cargo run -q --locked -p watad-cli -- scan-text 'قِفَا نَبْكِ مِنْ ذِكْرَى حَبِيبٍ وَمَنْزِلِ' 'بِسِقْطِ اللِّوَى بَيْنَ الدَّخُولِ فَحَوْمَلِ'
 run cargo run -q --locked -p watad-eval
 
 poem=$(mktemp)

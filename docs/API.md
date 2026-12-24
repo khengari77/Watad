@@ -9,6 +9,7 @@ dependencies. These examples do not assume publication on crates.io.
 | --- | --- |
 | Parse beats | `watad_matcher::parse` |
 | Vocalized text to beats | `watad_kitaba::convert`, `watad_kitaba::check` |
+| Every reading of a verse, scanned | `watad_taqti::scan`, `watad_taqti::check` |
 | Enumerate meters | `watad_lugha::catalog::meters` |
 | Usage profile | `watad_lugha::catalog::hashimi` |
 | Unchanged circle profile | `watad_lugha::catalog::circle` |
@@ -33,7 +34,16 @@ The parser does not infer Arabic pronunciation, vocalization, or orthography.
 `watad_kitaba::convert` turns one fully vocalized hemistich into beats under
 the rules of [kitaba-v1](../spec/orthography/kitaba-v1.md) and the words of
 [lexicon-v1](../spec/orthography/lexicon-v1.md); it is separate from
-the parser and from recognition, and nothing here calls it.
+the parser and from recognition.
+
+`watad_taqti::scan(profiles, scope, sadr, ajuz)` reads a verse given as text
+under every choice vector its sites allow, recognizes each pair of readings
+with `watad_matcher::recognize`, and returns a `Scan`: an `Outcome`
+(`Certified`, `Ambiguous`, `None`, or `TooMany` past `watad_taqti::CAP`
+choice sites) and every reading with its matches. Text kitaba refuses is an
+`Error`, not an outcome. `watad_taqti::check` replays a scan. `Policy`
+chooses which choices are enumerated and the cap; `scan` uses
+`Policy::DEFAULT`, which enumerates all of them.
 
 ## Profile selection
 

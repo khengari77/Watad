@@ -11,6 +11,7 @@ const HELP: &str = "Watad — explicit beat-level recognition\n\
   watad meters\n\
   watad example METER [FORM] [--circle]\n\
   watad scan SADR AJUZ [--meter METER] [--circle] [--initial] [--context N]\n\
+  watad scan-text SADR AJUZ [--meter METER] [--circle] [--initial] [--context N]\n\
   watad poem FILE [--meter METER] [--circle]\n\
 METER is a 0–21 circle-order ID or an Arabic meter name. Beats: / or 1 = moving,\n\
 0 = still. Quote arguments containing spaces. A poem has one `[CONTEXT:] SADR |\n\
@@ -18,7 +19,8 @@ AJUZ` per line; an empty AJUZ represents a declared single-line form. Context 0\
 is ordinary, 1 tasri (first verse only), 2 supplied ridf evidence for Basit, 3 both.\n\
 --circle selects unchanged generated forms, including unused rotations.\n\
 The usage catalog is a documented source subset, not a complete classical oracle.\n\
-Arabic spelling is not converted here: give the beats.";
+scan-text reads fully vocalized Arabic by spec/orthography/kitaba-v1.md and\n\
+scans every reading its choice sites allow; scan and poem take beats.";
 
 /// State of stdout for one run.
 enum Sink {
@@ -101,11 +103,121 @@ fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate, out: &mut Out) {
     ));
 }
 
-fn run(out: &mut Out) -> Result<bool, String> {
+/// What a command found.
+enum Verdict {
+    /// A match, a checked poem, or an informational command.
+    Found,
+    /// No match in the selected profiles.
+    Nothing,
+    /// Too many readings to scan.
+    TooMany,
+}
+
+impl Verdict {
+    /// [`Verdict::Found`] if anything matched, else [`Verdict::Nothing`].
+    fn of(found: bool) -> Self {
+        if found {
+            Verdict::Found
+        } else {
+            Verdict::Nothing
+        }
+    }
+}
+
+/// The beats as `/` and `0`.
+fn beats(beats: &[watad_types::Beat]) -> String {
+    beats.iter().map(|b| b.symbol()).collect()
+}
+
+/// The choices a hemistich's reading took: `C2 «لِ» 0`, one per site.
+fn sites(text: &str, reading: &watad_kitaba::Reading) -> String {
+    if reading.sites.is_empty() {
+        return "no choice".into();
+    }
+    reading
+        .sites
+        .iter()
+        .map(|s| {
+            let letter = text.get(s.start..s.end).unwrap_or("");
+            format!("{} «{letter}» {}", s.choice.id(), s.taken)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Every reading of a verse given as text, and what they say together.
+fn scan_text(
+    profiles: &[MeterProfile],
+    scope: Scope,
+    text: [&str; 2],
+    out: &mut Out,
+) -> Result<Verdict, String> {
+    let result = watad_taqti::scan(profiles, scope, text[0], text[1]).map_err(|e| match e {
+        watad_taqti::Error::Text { half, error } => format!(
+            "{}: {:?} at bytes {}..{} «{}»",
+            half.name_ar(),
+            error.fault,
+            error.start,
+            error.end,
+            match half {
+                watad_taqti::Half::Sadr => text[0],
+                watad_taqti::Half::Ajuz => text[1],
+            }
+            .get(error.start..error.end)
+            .unwrap_or("")
+        ),
+        watad_taqti::Error::Profile(e) => e.to_string(),
+    })?;
+    if !watad_taqti::check(profiles, scope, text[0], text[1], &result) {
+        return Err("reading replay failed".into());
+    }
+    let names = |meters: &[watad_daira::MeterName]| {
+        meters
+            .iter()
+            .map(|m| m.name_ar())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    match &result.outcome {
+        watad_taqti::Outcome::TooMany { sites } => {
+            out.out(format_args!(
+                "too many readings: {sites} choice sites, more than {}",
+                watad_taqti::CAP
+            ));
+            return Ok(Verdict::TooMany);
+        }
+        watad_taqti::Outcome::Certified(m) => out.out(format_args!("certified {}", m.name_ar())),
+        watad_taqti::Outcome::Ambiguous(ms) => out.out(format_args!("ambiguous {}", names(ms))),
+        watad_taqti::Outcome::None => out.out(format_args!("none")),
+    }
+    let count = result.candidates.len();
+    for (k, c) in result.candidates.iter().enumerate() {
+        let meters = c.meters(profiles);
+        let fits = if meters.is_empty() {
+            "no meter".into()
+        } else {
+            names(&meters)
+        };
+        out.out(format_args!("reading {} of {count} · {fits}", k + 1));
+        for (half, reading, text) in [("صدر", &c.sadr, text[0]), ("عجز", &c.ajuz, text[1])] {
+            out.out(format_args!(
+                "  {half} {} · {}",
+                beats(&reading.beats()),
+                sites(text, reading)
+            ));
+        }
+    }
+    Ok(match result.outcome {
+        watad_taqti::Outcome::None => Verdict::Nothing,
+        _ => Verdict::Found,
+    })
+}
+
+fn run(out: &mut Out) -> Result<Verdict, String> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] || args == ["help"] {
         out.out(format_args!("{HELP}"));
-        return Ok(true);
+        return Ok(Verdict::Found);
     }
     let command = args.remove(0);
     let mut circle = false;
@@ -150,7 +262,7 @@ fn run(out: &mut Out) -> Result<bool, String> {
                     count
                 ));
             }
-            Ok(true)
+            Ok(Verdict::Found)
         }
         "example" if (1..=2).contains(&positional.len()) => {
             let profiles = load(circle, Some(&positional[0]))?;
@@ -186,7 +298,7 @@ fn run(out: &mut Out) -> Result<bool, String> {
                 .map(|b| if *b == 1 { '/' } else { '0' })
                 .collect();
             out.out(format_args!("{s} | {a}"));
-            Ok(true)
+            Ok(Verdict::Found)
         }
         "scan" if positional.len() == 2 => {
             let profiles = load(circle, meter.as_deref())?;
@@ -219,7 +331,12 @@ fn run(out: &mut Out) -> Result<bool, String> {
                     }
                 }
             }
-            Ok(!found.is_empty())
+            Ok(Verdict::of(!found.is_empty()))
+        }
+        "scan-text" if positional.len() == 2 => {
+            let profiles = load(circle, meter.as_deref())?;
+            let scope = Scope { context, initial };
+            scan_text(&profiles, scope, [&positional[0], &positional[1]], out)
         }
         "poem" if positional.len() == 1 => {
             let profiles = load(circle, meter.as_deref())?;
@@ -261,7 +378,7 @@ fn run(out: &mut Out) -> Result<bool, String> {
                     show(p, c, out);
                 }
             }
-            Ok(!found.is_empty())
+            Ok(Verdict::of(!found.is_empty()))
         }
         _ => Err(HELP.into()),
     }
@@ -280,11 +397,12 @@ fn finish(out: Out, code: ExitCode) -> ExitCode {
 fn main() -> ExitCode {
     let mut out = Out::new();
     match run(&mut out) {
-        Ok(true) => finish(out, ExitCode::SUCCESS),
-        Ok(false) => {
+        Ok(Verdict::Found) => finish(out, ExitCode::SUCCESS),
+        Ok(Verdict::Nothing) => {
             out.out(format_args!("No match in the selected profiles."));
             finish(out, ExitCode::from(1))
         }
+        Ok(Verdict::TooMany) => finish(out, ExitCode::from(3)),
         Err(e) => {
             eprintln!("{e}");
             ExitCode::from(2)

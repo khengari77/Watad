@@ -323,9 +323,12 @@ dependencies = [
 name = "watad-cli"
 version = "0.0.0"
 dependencies = [
+ "watad-daira",
+ "watad-kitaba",
  "watad-lugha",
  "watad-matcher",
  "watad-qasida",
+ "watad-taqti",
  "watad-types",
 ]
 
@@ -347,6 +350,7 @@ dependencies = [
  "watad-kitaba",
  "watad-lugha",
  "watad-matcher",
+ "watad-taqti",
  "watad-types",
 ]
 
@@ -420,6 +424,18 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "watad-checker",
+ "watad-types",
+]
+
+[[package]]
+name = "watad-taqti"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "watad-daira",
+ "watad-kitaba",
+ "watad-lugha",
+ "watad-matcher",
  "watad-types",
 ]
 

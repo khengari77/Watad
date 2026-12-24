@@ -14,6 +14,9 @@
     "ambiguous_with_label": 3,
     "none": 0,
     "error": 0,
+    "too_many": 0,
+    "readings": 27,
+    "fitting": 27,
     "faults": {},
     "rules": {}
   },
@@ -30,6 +33,28 @@
     "ambiguous_with_label": 3,
     "none": 0,
     "error": 0,
+    "too_many": 0,
+    "readings": 27,
+    "fitting": 27,
+    "faults": {},
+    "rules": {}
+  },
+  "enumerated": {
+    "hemistichs": 54,
+    "read": 54,
+    "exact": 54,
+    "edits": 0,
+    "gold_beats": 995,
+    "verses": 27,
+    "certified": 24,
+    "certified_right": 24,
+    "ambiguous": 3,
+    "ambiguous_with_label": 3,
+    "none": 0,
+    "error": 0,
+    "too_many": 0,
+    "readings": 95,
+    "fitting": 31,
     "faults": {},
     "rules": {}
   },
@@ -46,6 +71,9 @@
     "ambiguous_with_label": 0,
     "none": 27,
     "error": 0,
+    "too_many": 0,
+    "readings": 27,
+    "fitting": 0,
     "faults": {},
     "rules": {}
   },
@@ -59,6 +87,7 @@
       "label": "الطويل",
       "gold": "certified الطويل",
       "kitaba": "certified الطويل",
+      "enumerated": "certified الطويل",
       "naive": "none"
     },
     {
@@ -66,6 +95,7 @@
       "label": "الطويل",
       "gold": "certified الطويل",
       "kitaba": "certified الطويل",
+      "enumerated": "certified الطويل",
       "naive": "none"
     },
     {
@@ -73,6 +103,7 @@
       "label": "الطويل",
       "gold": "certified الطويل",
       "kitaba": "certified الطويل",
+      "enumerated": "certified الطويل",
       "naive": "none"
     },
     {
@@ -80,6 +111,7 @@
       "label": "المديد",
       "gold": "certified المديد",
       "kitaba": "certified المديد",
+      "enumerated": "certified المديد",
       "naive": "none"
     },
     {
@@ -87,6 +119,7 @@
       "label": "المديد",
       "gold": "certified المديد",
       "kitaba": "certified المديد",
+      "enumerated": "certified المديد",
       "naive": "none"
     },
     {
@@ -94,6 +127,7 @@
       "label": "البسيط",
       "gold": "certified البسيط",
       "kitaba": "certified البسيط",
+      "enumerated": "certified البسيط",
       "naive": "none"
     },
     {
@@ -101,6 +135,7 @@
       "label": "البسيط",
       "gold": "certified البسيط",
       "kitaba": "certified البسيط",
+      "enumerated": "certified البسيط",
       "naive": "none"
     },
     {
@@ -108,6 +143,7 @@
       "label": "الوافر",
       "gold": "certified الوافر",
       "kitaba": "certified الوافر",
+      "enumerated": "certified الوافر",
       "naive": "none"
     },
     {
@@ -115,6 +151,7 @@
       "label": "الوافر",
       "gold": "certified الوافر",
       "kitaba": "certified الوافر",
+      "enumerated": "certified الوافر",
       "naive": "none"
     },
     {
@@ -122,6 +159,7 @@
       "label": "الكامل",
       "gold": "certified الكامل",
       "kitaba": "certified الكامل",
+      "enumerated": "certified الكامل",
       "naive": "none"
     },
     {
@@ -129,6 +167,7 @@
       "label": "الكامل",
       "gold": "certified الكامل",
       "kitaba": "certified الكامل",
+      "enumerated": "certified الكامل",
       "naive": "none"
     },
     {
@@ -136,6 +175,7 @@
       "label": "الهزج",
       "gold": "ambiguous الوافر الهزج",
       "kitaba": "ambiguous الوافر الهزج",
+      "enumerated": "ambiguous الوافر الهزج",
       "naive": "none"
     },
     {
@@ -143,6 +183,7 @@
       "label": "الهزج",
       "gold": "ambiguous الوافر الهزج",
       "kitaba": "ambiguous الوافر الهزج",
+      "enumerated": "ambiguous الوافر الهزج",
       "naive": "none"
     },
     {
@@ -150,6 +191,7 @@
       "label": "الرجز",
       "gold": "ambiguous الكامل الرجز",
       "kitaba": "ambiguous الكامل الرجز",
+      "enumerated": "ambiguous الكامل الرجز",
       "naive": "none"
     },
     {
@@ -157,6 +199,7 @@
       "label": "الرجز",
       "gold": "certified الرجز",
       "kitaba": "certified الرجز",
+      "enumerated": "certified الرجز",
       "naive": "none"
     },
     {
@@ -164,6 +207,7 @@
       "label": "الرجز",
       "gold": "certified الرجز",
       "kitaba": "certified الرجز",
+      "enumerated": "certified الرجز",
       "naive": "none"
     },
     {
@@ -171,6 +215,7 @@
       "label": "الرمل",
       "gold": "certified الرمل",
       "kitaba": "certified الرمل",
+      "enumerated": "certified الرمل",
       "naive": "none"
     },
     {
@@ -178,6 +223,7 @@
       "label": "السريع",
       "gold": "certified السريع",
       "kitaba": "certified السريع",
+      "enumerated": "certified السريع",
       "naive": "none"
     },
     {
@@ -185,6 +231,7 @@
       "label": "المنسرح",
       "gold": "certified المنسرح",
       "kitaba": "certified المنسرح",
+      "enumerated": "certified المنسرح",
       "naive": "none"
     },
     {
@@ -192,6 +239,7 @@
       "label": "الخفيف",
       "gold": "certified الخفيف",
       "kitaba": "certified الخفيف",
+      "enumerated": "certified الخفيف",
       "naive": "none"
     },
     {
@@ -199,6 +247,7 @@
       "label": "الخفيف",
       "gold": "certified الخفيف",
       "kitaba": "certified الخفيف",
+      "enumerated": "certified الخفيف",
       "naive": "none"
     },
     {
@@ -206,6 +255,7 @@
       "label": "المضارع",
       "gold": "certified المضارع",
       "kitaba": "certified المضارع",
+      "enumerated": "certified المضارع",
       "naive": "none"
     },
     {
@@ -213,6 +263,7 @@
       "label": "المقتضب",
       "gold": "certified المقتضب",
       "kitaba": "certified المقتضب",
+      "enumerated": "certified المقتضب",
       "naive": "none"
     },
     {
@@ -220,6 +271,7 @@
       "label": "المقتضب",
       "gold": "certified المقتضب",
       "kitaba": "certified المقتضب",
+      "enumerated": "certified المقتضب",
       "naive": "none"
     },
     {
@@ -227,6 +279,7 @@
       "label": "المجتث",
       "gold": "certified المجتث",
       "kitaba": "certified المجتث",
+      "enumerated": "certified المجتث",
       "naive": "none"
     },
     {
@@ -234,6 +287,7 @@
       "label": "المتقارب",
       "gold": "certified المتقارب",
       "kitaba": "certified المتقارب",
+      "enumerated": "certified المتقارب",
       "naive": "none"
     },
     {
@@ -241,6 +295,7 @@
       "label": "المتدارك",
       "gold": "certified المتدارك",
       "kitaba": "certified المتدارك",
+      "enumerated": "certified المتدارك",
       "naive": "none"
     }
   ],
