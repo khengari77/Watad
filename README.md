@@ -159,9 +159,11 @@ anywhere else, also as `cfg!` and in a macro body:
 - `cfg(verus_keep_ghost)` on `use vstd::prelude::*;` and on a `struct` or
   `enum`, only at module level: the top of a file, or of a `mod` or `verus!`
   body there, not in a fn body or block. The struct or enum may hold no block:
-  no `{ .. }` but its body and its variants' bodies, since an `impl` in an
-  array length, a discriminant or a const argument is global and would give
-  Verus a method that shipped code does not have;
+  no `{ .. }` written in it but its body and its variants' bodies, since an
+  `impl` in an array length, a discriminant, a const argument or a `where`
+  clause is global and would give Verus a method that shipped code does not
+  have. Its body is the first `{ .. }` outside every `<..>`, also after a
+  `where` clause's trailing comma;
 - `cfg(not(verus_keep_ghost))` on `use verus_builtin_macros::verus;`;
 - these two only as outer attributes, `#[..]`: an inner `#![..]` would cover
   the whole module, not the item after it;
@@ -177,7 +179,9 @@ only Verus sees can shadow a name cargo takes from a glob import or the
 prelude; an exec `const` or `static` in `verus!` needs no contract; the
 arguments of a macro in statement or expression position are searched only for
 `verus!`, conditions, `include!`, `path` attributes, `mod x;` and
-`macro_rules!`; and the three table macros are trusted by name. The check job
+`macro_rules!`; a macro call in a Verus-only struct or enum is not expanded,
+so a block it would bring in is not seen; and the three table macros are
+trusted by name. The check job
 also fails on a `.cargo` path or a `.gitattributes` file. None of this stops a
 pull request from editing the workflow or gate-scan itself.
 
