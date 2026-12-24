@@ -291,6 +291,8 @@ pub struct Candidate {
 
 impl Candidate {
     /// The meters of [`Candidate::matches`], in profile order, each once.
+    /// Panics if a match names no profile of `profiles`; a scan that
+    /// [`check`] passed names none.
     pub fn meters(&self, profiles: &[MeterProfile]) -> Vec<MeterName> {
         let mut out = Vec::new();
         for m in &self.matches {
