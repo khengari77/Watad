@@ -357,6 +357,7 @@ dependencies = [
  "quote",
  "serde_json",
  "syn 2.0.119",
+ "verus_syn",
 ]
 
 [[package]]
