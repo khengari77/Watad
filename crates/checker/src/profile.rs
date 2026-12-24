@@ -118,7 +118,7 @@ impl Profile {
     pub fn new(source: structured::Profile, requirements: Requirements)
         -> (answer: Result<Self,structured::InvalidProfile>)
         ensures match answer { Err(_) => !structured::valid(&source), Ok(p) => structured::valid(&source) && p.authority() == source && p.policy() == requirements
-            && verse::valid(&p.language()) && structured::projected(&source,&p.language()) },
+            && verse::valid(&p.language()) && structured::projected(&source,&p.language()) && !p.circle_bound() },
     {
         let lowered = match structured::compile_profile(&source) { Err(e) => return Err(e), Ok(p) => p };
         Ok(Self { source,lowered,requirements,origin:None })
