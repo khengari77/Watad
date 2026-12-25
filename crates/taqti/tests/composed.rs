@@ -487,6 +487,81 @@ fn a_cover_needs_beats_of_the_reading() {
     let c = cover(spaced, &reading, 4..5).unwrap();
     assert_eq!((c.first, c.last), (2, 2), "{c:?}");
     assert_eq!(&spaced[c.start..c.end], "بْ");
+    // A run of tatweels alone, which kitaba skips, is no word.
+    for stray in ["قِفَا ـ نَبْكِ", "قِفَا ـــ نَبْكِ", "ـ قِفَا نَبْكِ", "قِفَاـ نَـبْكِ"]
+    {
+        let reading = watad_kitaba::convert(stray, &[]).unwrap();
+        let c = cover(stray, &reading, 4..5).unwrap();
+        assert_eq!((c.first, c.last), (2, 2), "{stray}: {c:?}");
+        assert_eq!(&stray[c.start..c.end], "بْ", "{stray}");
+    }
+}
+
+/// The premise of a foot ending inside a letter only at a doubled letter
+/// (`spec/certificate-v1.md` §5): every foot of the built-in catalog opens
+/// with a متحرك, and of the letters that give two beats only a doubled one
+/// gives a `0` before a `/`.
+#[test]
+fn a_foot_opens_with_a_mutaharrik() {
+    let mut n = 0;
+    for m in catalog::meters() {
+        let usage = catalog::hashimi(m).unwrap();
+        for p in [Some(catalog::circle(m).unwrap()), usage]
+            .into_iter()
+            .flatten()
+        {
+            for form in &p.kernel().forms {
+                for slot in form.sadr.iter().chain(&form.ajuz) {
+                    for word in &slot.words {
+                        assert_eq!(word.first(), Some(&1), "{m:?}");
+                        n += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(n > 1000, "{n}");
+    // تنوين, آ, the dagger alif, a lengthened last vowel, a صلة and a ساكن
+    // the lexical table adds give `/` then `0`; a doubled letter gives `0`
+    // then `/`.
+    use watad_kitaba::Rule;
+    let mut seen = Vec::new();
+    for text in [SADR, AJUZ, "آمَنَ بِهِ قَوْمُهُ", "هٰذَا كِتَابٌ", "هَذَا كِتَابُ دَاوُدَ"]
+    {
+        let reading = watad_kitaba::convert(text, &[]).unwrap();
+        let beats: Vec<_> = reading.steps.iter().filter(|s| s.beat.is_some()).collect();
+        for pair in beats.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if (a.start, a.end) != (b.start, b.end) {
+                continue;
+            }
+            let order = (a.beat, b.beat);
+            if a.rule == Rule::Shadda {
+                assert_eq!(order, (Some(Beat::Sakin), Some(Beat::Mutaharrik)));
+            } else {
+                assert_eq!(order, (Some(Beat::Mutaharrik), Some(Beat::Sakin)), "{a:?}");
+            }
+            seen.push(if a.rule == Rule::Shadda {
+                a.rule
+            } else {
+                b.rule
+            });
+        }
+    }
+    for rule in [
+        Rule::Shadda,
+        Rule::Tanwin,
+        Rule::Madda,
+        Rule::Dagger,
+        Rule::Saturated,
+        Rule::Sila,
+    ] {
+        assert!(seen.contains(&rule), "{rule:?}: {seen:?}");
+    }
+    assert!(
+        seen.iter().any(|r| matches!(r, Rule::Lexical(_))),
+        "{seen:?}"
+    );
 }
 
 /// A letter of the spelled verses: none is ا, و, ي, ه, ل or a hamza, so no

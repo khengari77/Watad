@@ -216,9 +216,13 @@ Rust, tested and not proved: [proofs](../docs/proofs.md) §13); and those beats
 derive from branch `form` of `P` under the record's scope (§3, machine-checked).
 
 What it does not establish: anything §3 does not; that the text's تشكيل is
-the recited one, which is the caller's contract; that the tables match how
-poetry is read, which is measured (`tools/eval`), not proved; and anything
-about the verse's other readings. A record is one reading and one match. In
+the recited one, which is the caller's contract; anything about a mark the
+trace does not record, such as which vowel a متحرك carries (the رويّ's حركة
+included), since the trace records rules and the `TEXT` line alone holds the
+vowels, so texts kitaba reads alike (حَبِيبٌ for حَبِيبٍ) each give a valid
+record of their own; that the tables match how poetry is read, which is
+measured (`tools/eval`), not proved; and anything about the verse's other
+readings. A record is one reading and one match. In
 particular it does not establish that the verse is certified, one meter across
 every reading: that needs every reading the choice sites allow and recognition
 over a stated selection of profiles, which `watad_taqti::scan` computes and
@@ -229,18 +233,22 @@ scan-text` establishes one again.
 ### Feet and words
 
 A record maps each foot to the words it covers without storing the map. A
-step `CHOICE:START-END` of the verse certificate covers beats `START` to
-`END - 1` of its hemistich. Each of those beats comes from one step of the
+step of the verse certificate (§2's `CHOICE:START-END`, not a choice site
+above) covers beats `START` to `END - 1` of its hemistich. Each of those beats comes from one step of the
 trace (counting only the steps that give a beat) and each step from one
 letter. The foot covers those letters, and the text from the first byte of
 its first letter to the last byte of its last; it covers a word, a run of the
-text between spaces counted from 1, when it covers one of the word's letters.
+text between spaces that holds a letter, counted from 1, when it covers one of
+the word's letters. A run of tatweels alone, which kitaba skips, is no word.
 So where a foot ends inside a word, the word is covered by both feet, each
-with its own letters. Where it ends inside a letter, as after the `0` of a
-doubled letter, which gives `0` then `/`, or of آ, a lengthened last vowel or
-a صلة, the letter is covered by both. A letter that gives no beat (همزة الوصل
-dropped, the assimilated لام) is in a foot's text only when it lies between
-two letters of the foot. `watad_taqti::cover` computes this and `watad
+with its own letters. Every foot of the built-in catalog opens with a متحرك,
+so a foot ends inside a letter only between a `0` and a `/` that the letter
+gives. In kitaba-v1 only a doubled letter does (`K03` gives `0`, then the
+letter its own `/`), and it is covered by both feet. A letter that gives `/`
+then `0` (tanwin, آ, the dagger alif, a lengthened last vowel, a صلة, a
+ساكن the lexical table adds) is always in one foot. A letter that gives no
+beat (همزة الوصل dropped, the assimilated لام) is in a foot's text only when
+it lies between two letters of the foot. `watad_taqti::cover` computes this and `watad
 scan-text` prints it.
 
 ### Example
