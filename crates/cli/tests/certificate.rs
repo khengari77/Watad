@@ -254,7 +254,7 @@ fn usage_errors_exit_two() {
         &["verify", file, "--context", "0"],
         &["verify", file, "--initial"],
         &["scan", SADR, AJUZ, "--emit-cert"],
-        &["scan-text", "قِفَا", "نَبْكِ", "--emit-cert", file],
+        &["scan-text", "قِفَا", "نَبْكِ", "--emit-cert"],
         &["poem", file, "--emit-cert", file],
     ] {
         let out = run(args);
@@ -262,5 +262,8 @@ fn usage_errors_exit_two() {
         assert!(stdout(&out).is_empty(), "{args:?}");
     }
     let out = run(&["meters", "--emit-cert", file]);
-    assert_eq!(stderr(&out), "--emit-cert applies to scan only\n");
+    assert_eq!(
+        stderr(&out),
+        "--emit-cert applies to scan and scan-text only\n"
+    );
 }

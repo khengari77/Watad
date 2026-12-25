@@ -43,6 +43,7 @@ beats it covers, to FILE in the text of
 [certificate-v1](../spec/certificate-v1.md), and prints `wrote N
 certificate(s) to FILE`. Each record names its profile's id and content hash.
 With no match, no file is written and an existing FILE is left as it was.
+`scan-text` takes the option too and writes composed records (below).
 
 ## Certificate replay
 
@@ -70,10 +71,26 @@ A pass means the record's beats derive from that branch of that profile. It
 does not mean that no other meter fits them, that the beats are those of a
 text, or that the record's context is true: see certificate-v1 §3.
 
+A file may also hold composed records, which `scan-text --emit-cert` writes,
+in any order with the others. A composed record passes only if kitaba, run
+again on its text with its choices, gives exactly its trace, the trace's beats
+are its verse certificate's, and that certificate passes as above
+(certificate-v1 §5). Its line ends with the kitaba revision:
+
+```text
+pass 1 · الطويل · profile 2000:1 · fnv1a64:deacac17fc595e1d · branch 1 · text kitaba 2
+```
+
+A failing record names the first step that failed, for example `fail 1 · the
+عجز's trace is not what kitaba gives for its text under its choices`. A pass
+adds that the text gives these beats under kitaba's tables of that revision
+and these choices. It does not mean that the verse is certified: the record is
+one reading and one match, and names no result kind. Run `scan-text` for that.
+
 ## Verse recognition from text
 
 ```text
-watad scan-text SADR AJUZ [--meter METER] [--circle] [--initial] [--context N]
+watad scan-text SADR AJUZ [--meter METER] [--circle] [--initial] [--context N] [--emit-cert FILE]
 ```
 
 ```sh
@@ -101,22 +118,50 @@ The first line is the result:
 Then each reading, in the order of its choices: the meters it fits (or `no
 meter`), and for each hemistich its beats and the option taken at each site,
 as `C2 «لِ» 0` (the choice, the letter, the option; `no choice` if the
-hemistich has no site). Option 0 is kitaba's default. Before anything is
-printed the scan replays: every reading against kitaba, every certificate
-against its profile, and a too-many count against the verse's own sites. The
-replay establishes the readings and the matches found; that no other profile
-fits a reading is recognition's claim, not replayed.
+hemistich has no site). Option 0 is kitaba's default. Each match of the
+reading follows, as `scan` shows it, and each foot with the words it covers
+and its letters. Before anything is printed the scan replays: every reading
+against kitaba, every certificate against its profile, and a too-many count
+against the verse's own sites. The replay establishes the readings and the
+matches found; that no other profile fits a reading is recognition's claim,
+not replayed.
 
 ```text
 certified الطويل
 reading 1 of 4 · الطويل
   صدر //0/0//0/0/0//0/0//0//0 · C2 «لِ» 0
   عجز //0/0//0/0/0//0///0//0 · C2 «لِ» 0
+  الطويل · profile 2000:1 · branch 1 · class 1
+    صدر: فعولن · سالم · 0..5 · words 1-2 · «قِفَا نَبْ»
+    صدر: مفاعيلن · سالم · 5..12 · words 2-4 · «كِ مِنْ ذِكْرَى»
+    …
+    عجز: مفاعيلن · سالم · 5..12 · words 2-4 · «لِّوَى بَيْنَ الدَّ»
+    عجز: فعولن · القَبْض · 12..16 · word 4 · «دَّخُولِ»
+    …
 reading 2 of 4 · no meter
   صدر //0/0//0/0/0//0/0//0//0 · C2 «لِ» 0
   عجز //0/0//0/0/0//0///0// · C2 «لِ» 1
 …
 ```
+
+A foot covers the letters its beats come from, and a word, numbered from 1
+between spaces, when it covers one of the word's letters. So a word that a
+foot boundary splits is covered by both feet (نَبْكِ above: `نَبْ` in the
+first, `كِ` in the second), and a letter that gives beats to two feet, as a
+doubled letter gives `0` then `/`, is shown in both (the دّ of الدَّخُولِ). The
+letters shown run from the first letter of the foot to its last, so a letter
+that gives no beat, such as the dropped ال, is shown only between two of the
+foot's letters. certificate-v1 §5 defines this.
+
+`--emit-cert FILE` writes one composed record ([certificate-v1](../spec/certificate-v1.md)
+§5) for each match of each reading, as `scan --emit-cert` writes one per
+match, and prints `wrote N certificate(s) to FILE`. A record holds both
+hemistichs' text, kitaba's revision, the trace and choices of the reading, and
+the verse certificate of its beats. When no reading fits, or there are too
+many readings, nothing is written and an existing FILE is left as it was. The
+result kind (certified, ambiguous) is not written: it is a claim about every
+reading and the selected profiles, not about one record, and `verify` does
+not establish it.
 
 Text kitaba refuses is an error, printed on stderr with the hemistich, the
 fault and its bytes: `عجز: Unsupported at bytes 0..12 «لَكُنْ»`.
@@ -150,9 +195,9 @@ these facts. Beat input does not establish rhyme letters or تصريع.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Successful match/check or informational command; for `scan-text`, certified or ambiguous; for `verify`, every record passes |
+| `0` | Successful match/check or informational command; for `scan-text`, certified or ambiguous; for `verify`, every record of either kind passes |
 | `1` | No match in the selected profiles (`scan-text`: no reading fits; `verify`: a record fails) |
-| `2` | Argument, beat-syntax, text, file, profile or output write error; for `verify`, a file that is not format 1 |
+| `2` | Argument, beat-syntax, text, file, profile or output write error; for `verify`, a file that is not format 1 (of either record kind) |
 | `3` | `scan-text` only: too many readings to scan |
 
 A closed stdout reader (`watad meters | head -3`) ends output only: the run

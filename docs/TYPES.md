@@ -60,5 +60,5 @@ Verus checks the annotated production relations and algorithms listed in
 [verification](../formal/README.md). Compile-time assertions and independent
 tests additionally check source tables and integration. Historical names,
 permissions and interpretation remain source data. Arabic spelling conversion
-is in `watad-kitaba`, and the enumeration of its choices in `watad-taqti`,
-both outside the checked core; they cover fully vocalized text only. Rhyme-letter inference is not provided.
+is in `watad-kitaba`, and the enumeration of its choices and the composed
+certificate file in `watad-taqti`, all outside the checked core; they cover fully vocalized text only. Rhyme-letter inference is not provided.

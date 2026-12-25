@@ -11,7 +11,15 @@
 //!
 //! [`Policy::DEFAULT`] says which choices are enumerated and where the cap
 //! is; [`Policy::scan`] takes another.
+//!
+//! [`composed`] writes one reading and one of its matches as a record that
+//! another build can replay, and [`cover`] maps the beats of a foot back to
+//! the words they come from.
 #![forbid(unsafe_code)]
+
+pub mod composed;
+
+use core::ops::Range;
 
 use watad_daira::MeterName;
 use watad_kitaba::{Choice, Reading, Site};
@@ -345,4 +353,54 @@ pub fn classify(profiles: &[MeterProfile], candidates: &[Candidate]) -> Outcome 
         [meter] => Outcome::Certified(meter),
         _ => Outcome::Ambiguous(meters),
     }
+}
+
+/// The part of a hemistich's text that some of its beats come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cover {
+    /// The bytes of the text from the first letter that gives one of the
+    /// beats to the last one, half-open.
+    pub start: usize,
+    pub end: usize,
+    /// The words of those two letters, counted from 1. Words are the runs of
+    /// the text between spaces, so every word from `first` to `last` has a
+    /// letter in `start..end`.
+    pub first: usize,
+    pub last: usize,
+}
+
+/// The part of `text` that the beats `beats` of `reading` come from, or
+/// `None` if the range is empty or past the reading's beats.
+///
+/// Each beat comes from one step of the trace, and each step from one
+/// letter. The beats cover the letters their steps come from, and a word
+/// when they cover one of its letters. So where a foot ends inside a word,
+/// the word is covered by both feet, each with its own letters; where it
+/// ends inside a letter (a doubled letter gives `0` then `/`; so do آ, a
+/// lengthened last vowel and صلة), that letter is in both. A letter that
+/// gives no beat (همزة الوصل dropped, the assimilated لام) is in the span
+/// only when it lies between two letters that do.
+pub fn cover(text: &str, reading: &Reading, beats: Range<usize>) -> Option<Cover> {
+    let mut letters = reading
+        .steps
+        .iter()
+        .filter(|s| s.beat.is_some())
+        .skip(beats.start)
+        .take(beats.len());
+    let first = letters.next()?;
+    let last = letters.last().unwrap_or(first);
+    if reading.beats().len() < beats.end {
+        return None;
+    }
+    // A word's number is the count of words up to the end of its letter.
+    let word = |end: usize| {
+        text.get(..end)
+            .map(|t| t.split(' ').filter(|w| !w.is_empty()).count())
+    };
+    Some(Cover {
+        start: first.start,
+        end: last.end,
+        first: word(first.end)?,
+        last: word(last.end)?,
+    })
 }

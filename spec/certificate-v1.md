@@ -11,8 +11,16 @@ another, and an identity for profiles that follows their content.
 the code, and `crates/lugha/tests/profile_identity.rs` pins the hash of every
 built-in profile.
 
-Both texts are ASCII, one field per line, every line ending in `\n`. Numbers
-are decimal with no sign and no leading zero (`0` itself is allowed).
+§5 adds a second kind of record, the composed certificate: a verse given as
+text, the trace `watad-kitaba` gives each hemistich under stated choices, and
+the verse certificate of the beats those traces give. `watad_taqti::composed`
+implements it, `watad scan-text --emit-cert FILE` writes it, and `watad verify
+FILE` checks both kinds. `crates/taqti/tests/composed.rs` checks §5's example
+against the code.
+
+The texts are one field per line, every line ending in `\n`. Every line is
+ASCII but a composed record's two text lines, which are UTF-8. Numbers are
+decimal with no sign and no leading zero (`0` itself is allowed).
 
 ## 1. Profile content hash
 
@@ -91,9 +99,10 @@ One record is ten lines, in this order:
 A step names the alternative taken in its slot and its half-open beat span.
 A line whose value is empty is its key alone: `ajuz` and `ajuz-steps` for a
 single-line form. A file is one or more records, one after another, with
-nothing between them; an empty file is not a certificate file. A record may
-appear more than once; each copy is its own claim and is verified and counted
-again, so N passes need not be N distinct verses.
+nothing between them; an empty file is not a certificate file. Its records may
+be of either kind (§5), in any order. A record may appear more than once; each
+copy is its own claim and is verified and counted again, so N passes need not
+be N distinct verses.
 
 Decoding reads only this form. A second space, a trailing space, `\r`, a
 leading zero, an uppercase hex digit, a blank line or a missing line is an
@@ -101,6 +110,8 @@ error, so every file that decodes is the encoding of what it decodes to, and
 equal records have equal bytes. A first line `watad-certificate N` with
 another version is refused as a version this build does not read. Decoding is
 total: any bytes give records or an error, never a panic.
+`watad_lugha::portable::decode` reads records of this kind only, and refuses a
+composed record at its first line; `watad_taqti::composed::decode` reads both.
 
 ## 3. Verification
 
@@ -122,8 +133,8 @@ the steps given (docs/proofs.md §7). Steps 1 and 2 add that `P` carries the
 label the certificate names and, up to §1's checksum, the content it was made
 against.
 
-What it does not establish: that the beats are those of any text (kitaba's
-trace is a separate claim, and composing the two is the next format); that no
+What it does not establish: that the beats are those of any text (a composed
+record adds that claim, §5); that no
 other profile or branch fits the beats, which is recognition's exhaustive claim
 and is not replayed from a file; that the caller's context and initial
 assertions are true; who made the record; or anything about a profile this
@@ -150,3 +161,118 @@ ajuz-steps 0:0-5 0:5-12 1:12-16 0:16-22
 
 In the ajuz, step `1:12-16` takes alternative 1 of the third slot: فعولن with
 القبض, four beats.
+
+## 5. Composed certificates
+
+A composed record is eight lines, then a verse certificate of §2, ten lines:
+
+| Line | Meaning |
+| --- | --- |
+| `watad-text-certificate 1` | The record kind and the format version |
+| `kitaba N` | The kitaba revision both traces were made under (`watad_kitaba::REVISION`). It names the rule table and the lexical table together: revision 2 is [kitaba-v1](orthography/kitaba-v1.md) with [lexicon-v1](orthography/lexicon-v1.md) |
+| `sadr-text TEXT` | The صدر, byte for byte as it was read |
+| `sadr-trace STEP STEP …` | kitaba's trace of it, in text order |
+| `sadr-sites SITE SITE …` | The choice sites the trace met, in text order |
+| `ajuz-text TEXT` | The عجز |
+| `ajuz-trace STEP STEP …` | Its trace |
+| `ajuz-sites SITE SITE …` | Its sites |
+| the ten lines of §2 | The verse certificate of the traces' beats |
+
+A step is one rule applied to one letter: `RULE:START-END:BEAT`, or
+`RULE:START-END` for a step that gives no beat. `RULE` is a rule id of
+kitaba-v1 (`K01` to `K18`) or an entry id of lexicon-v1 (`L01` to `L23`),
+`START-END` the letter's half-open byte span in `TEXT`, with its marks, and
+`BEAT` `/` or `0`. A letter can have more than one step (a doubled letter has
+`K03` then `K01`). A site is `CHOICE:START-END:OPTION`: a choice id of
+kitaba-v1 (`C1` to `C3`), the byte span of the letter it was met at and the
+option taken. The options of a hemistich's sites, in order, are its choice
+vector. A line with no value is its key alone, as in §2: a hemistich with no
+site, and all three lines of an empty عجز (a single-line form).
+
+Decoding reads only this form, as in §2. `TEXT` is any UTF-8 with no control
+character (so no tab and no `\r`); every other line is held to §2's rules,
+and so is the verse certificate. A first line `watad-text-certificate N` with
+another version is refused as a version this build does not read. A reader of
+§2 alone refuses the record at its first line, so it never misreads one.
+
+### Verification
+
+`Composed::verify` accepts a record against a profile `P` only if
+
+1. `kitaba N` is this build's revision;
+2. for each hemistich, kitaba run again on `TEXT` with the record's choice
+   vector gives exactly the record's trace and sites (`watad_kitaba::check`),
+   so every step, span, beat and site is replayed and none is read on trust;
+3. the beats of each trace, its steps' beats in order, are the beats on the
+   verse certificate's `sadr` or `ajuz` line; and
+4. the verse certificate verifies against `P` (§3).
+
+`watad verify` takes `P` as in §3, from the family the verse certificate names.
+A record that fails a step is refused with the first step that fails.
+
+What a pass establishes: `TEXT`, read by the tables of revision `N` with these
+choices, gives these beats, by this trace (kitaba's replay, which is ordinary
+Rust, tested and not proved: [proofs](../docs/proofs.md) §13); and those beats
+derive from branch `form` of `P` under the record's scope (§3, machine-checked).
+
+What it does not establish: anything §3 does not; that the text's تشكيل is
+the recited one, which is the caller's contract; that the tables match how
+poetry is read, which is measured (`tools/eval`), not proved; and anything
+about the verse's other readings. A record is one reading and one match. In
+particular it does not establish that the verse is certified, one meter across
+every reading: that needs every reading the choice sites allow and recognition
+over a stated selection of profiles, which `watad_taqti::scan` computes and
+`watad_taqti::check` replays, and neither is written to a file. So a composed
+record names no result kind, and `watad verify` reports none; `watad
+scan-text` establishes one again.
+
+### Feet and words
+
+A record maps each foot to the words it covers without storing the map. A
+step `CHOICE:START-END` of the verse certificate covers beats `START` to
+`END - 1` of its hemistich. Each of those beats comes from one step of the
+trace (counting only the steps that give a beat) and each step from one
+letter. The foot covers those letters, and the text from the first byte of
+its first letter to the last byte of its last; it covers a word, a run of the
+text between spaces counted from 1, when it covers one of the word's letters.
+So where a foot ends inside a word, the word is covered by both feet, each
+with its own letters. Where it ends inside a letter, as after the `0` of a
+doubled letter, which gives `0` then `/`, or of آ, a lengthened last vowel or
+a صلة, the letter is covered by both. A letter that gives no beat (همزة الوصل
+dropped, the assimilated لام) is in a foot's text only when it lies between
+two letters of the foot. `watad_taqti::cover` computes this and `watad
+scan-text` prints it.
+
+### Example
+
+The verse of issue #1 as `watad scan-text 'قِفَا نَبْكِ مِنْ ذِكْرَى حَبِيبٍ
+وَمَنْزِلِ' 'بِسِقْطِ اللِّوَى بَيْنَ الدَّخُولِ فَحَوْمَلِ' --emit-cert FILE`
+writes it. Of its four readings only the default one fits, so the file holds
+one record; its last ten lines are §4's record.
+
+```text
+watad-text-certificate 1
+kitaba 2
+sadr-text قِفَا نَبْكِ مِنْ ذِكْرَى حَبِيبٍ وَمَنْزِلِ
+sadr-trace K01:0-4:/ K01:4-8:/ K05:8-10:0 K01:11-15:/ K02:15-19:0 K01:19-23:/ K01:24-28:/ K02:28-32:0 K01:33-37:/ K02:37-41:0 K01:41-45:/ K05:45-47:0 K01:48-52:/ K01:52-56:/ K05:56-58:0 K01:58-62:/ K04:58-62:0 K01:63-67:/ K01:67-71:/ K02:71-75:0 K01:75-79:/ K01:79-83:/ K17:79-83:0
+sadr-sites C2:79-83:0
+ajuz-text بِسِقْطِ اللِّوَى بَيْنَ الدَّخُولِ فَحَوْمَلِ
+ajuz-trace K01:0-4:/ K01:4-8:/ K02:8-12:0 K01:12-16:/ K10:17-19 K12:19-21 K03:21-27:0 K01:21-27:/ K01:27-31:/ K05:31-33:0 K01:34-38:/ K02:38-42:0 K01:42-46:/ K10:47-49 K12:49-51 K03:51-57:0 K01:51-57:/ K01:57-61:/ K05:61-63:0 K01:63-67:/ K01:68-72:/ K01:72-76:/ K02:76-80:0 K01:80-84:/ K01:84-88:/ K17:84-88:0
+ajuz-sites C2:84-88:0
+watad-certificate 1
+profile 2000:1
+hash fnv1a64:deacac17fc595e1d
+context 0
+initial 0
+form 1
+sadr //0/0//0/0/0//0/0//0//0
+ajuz //0/0//0/0/0//0///0//0
+sadr-steps 0:0-5 0:5-12 0:12-17 0:17-23
+ajuz-steps 0:0-5 0:5-12 1:12-16 0:16-22
+```
+
+In the عجز, `K10:17-19` is the ا of اللِّوَى, not read (همزة الوصل after a
+word), `K12:19-21` its لام, assimilated, and `K03:21-27:0 K01:21-27:/` the
+doubled لّ. The ajuz's third foot, `1:12-16`, covers beats 12 to 15: the `/`
+of دّ, خُو and لِ, so it covers word 4, الدَّخُولِ, whose ال and first `0` are
+in the foot before.

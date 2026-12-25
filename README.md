@@ -24,7 +24,9 @@ that distinction when applying زحاف and عِلّة.
 - Structural transformations with original-letter coordinates and ownership checks.
 - Exact beat recognition and replayable span certificates, which
   `watad scan --emit-cert` writes to a [versioned text file](spec/certificate-v1.md)
-  and `watad verify` replays.
+  and `watad verify` replays. `watad scan-text --emit-cert` writes each
+  fitting reading of a verse given as text with its trace, so that `verify`
+  replays the text's beats as well as their meter.
 - Whole-poem checks for meter, ضرب class, context, and existence requirements.
 - A Rust mathematical core whose annotated executable source is checked by Verus.
 
@@ -37,8 +39,9 @@ tables have no rule, and for a list of such words that the lexical table
 does not cover. Where the marks allow two readings it takes a stated default
 unless the caller chooses. `watad-taqti` tries every reading those choices
 allow and reports one meter, several, none, or too many readings to try;
-`watad scan-text` runs it on a verse. Text with missing marks is outside the
-contract, and some of it is read wrongly without an error.
+`watad scan-text` runs it on a verse and shows the words each foot covers.
+Text with missing marks is outside the contract, and some of it is read
+wrongly without an error.
 
 ## Quick start
 
@@ -78,7 +81,7 @@ Usage profiles and circle profiles are distinct authorities.
 | `watad-matcher` | Beat parsing, verse recognition, and explanations |
 | `watad-qasida` | Whole-poem recognition and certificate replay |
 | `watad-kitaba` | Fully vocalized text to beats, with a replayable trace |
-| `watad-taqti` | Every reading of a vocalized verse, scanned and classified |
+| `watad-taqti` | Every reading of a vocalized verse, scanned and classified; composed certificates |
 
 Runnable examples and generated symbol documentation:
 
@@ -96,8 +99,9 @@ read-only development tool, outside the proof boundary; see
 See the [API guide](docs/API.md) for profile selection, error semantics,
 contexts, certificates, and custom definitions. Workspace version `0.0.0`
 does not promise stable APIs. Certificate files carry a format version and the
-content hash of their profile ([format 1](spec/certificate-v1.md)); a later
-build may refuse an older version or profile.
+content hash of their profile ([format 1](spec/certificate-v1.md)), and a
+composed record also the kitaba revision of its text; a later build may refuse
+an older version, profile or revision.
 
 ## Guarantees and scope
 
