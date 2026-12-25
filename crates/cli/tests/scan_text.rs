@@ -71,6 +71,21 @@ reading 4 of 4 · no meter
 }
 
 #[test]
+fn a_stray_tatweel_is_no_word() {
+    let stray = SADR.replacen(' ', " ـ ", 1);
+    let out = run(&["scan-text", &stray, AJUZ]);
+    assert_eq!(out.status.code(), Some(0), "{}", shown(&out));
+    let text = stdout(&out);
+    for line in [
+        "    صدر: فعولن · سالم · 0..5 · words 1-2 · «قِفَا ـ نَبْ»\n",
+        "    صدر: مفاعيلن · سالم · 5..12 · words 2-4 · «كِ مِنْ ذِكْرَى»\n",
+        "    صدر: فعولن · سالم · 12..17 · word 5 · «حَبِيبٍ»\n",
+    ] {
+        assert!(text.contains(line), "{line}{text}");
+    }
+}
+
+#[test]
 fn an_ambiguous_verse_names_its_meters_and_exits_zero() {
     let out = run(&["scan-text", RAJAZ[0], RAJAZ[1]]);
     assert_eq!(out.status.code(), Some(0), "{}", shown(&out));

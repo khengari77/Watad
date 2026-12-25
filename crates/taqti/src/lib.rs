@@ -363,8 +363,9 @@ pub struct Cover {
     pub start: usize,
     pub end: usize,
     /// The words of those two letters, counted from 1. Words are the runs of
-    /// the text between spaces, so every word from `first` to `last` has a
-    /// letter in `start..end`.
+    /// the text between spaces that hold a letter (a run of tatweels alone,
+    /// which kitaba skips, is none), so every word from `first` to `last` has
+    /// a letter in `start..end`.
     pub first: usize,
     pub last: usize,
 }
@@ -375,11 +376,14 @@ pub struct Cover {
 /// Each beat comes from one step of the trace, and each step from one
 /// letter. The beats cover the letters their steps come from, and a word
 /// when they cover one of its letters. So where a foot ends inside a word,
-/// the word is covered by both feet, each with its own letters; where it
-/// ends inside a letter (a doubled letter gives `0` then `/`; so do آ, a
-/// lengthened last vowel and صلة), that letter is in both. A letter that
-/// gives no beat (همزة الوصل dropped, the assimilated لام) is in the span
-/// only when it lies between two letters that do.
+/// the word is covered by both feet, each with its own letters. A foot opens
+/// with a متحرك, so it ends inside a letter only between a `0` and a `/` of
+/// that letter: in kitaba-v1 only a doubled letter gives those (`K03` `0`,
+/// then its own `/`), and it is in both feet. A letter that gives `/` then
+/// `0` (tanwin, آ, the dagger alif, a lengthened last vowel, a صلة) is always
+/// in one foot. A letter that gives no beat (همزة الوصل dropped, the
+/// assimilated لام) is in the span only when it lies between two letters
+/// that do.
 pub fn cover(text: &str, reading: &Reading, beats: Range<usize>) -> Option<Cover> {
     let mut letters = reading
         .steps
@@ -392,10 +396,15 @@ pub fn cover(text: &str, reading: &Reading, beats: Range<usize>) -> Option<Cover
     if reading.beats().len() < beats.end {
         return None;
     }
-    // A word's number is the count of words up to the end of its letter.
+    // A word's number is the count of words up to the end of its letter. A
+    // run of tatweels alone holds no letter and is no word; kitaba refuses
+    // every other run that holds no letter.
     let word = |end: usize| {
-        text.get(..end)
-            .map(|t| t.split(' ').filter(|w| !w.is_empty()).count())
+        text.get(..end).map(|t| {
+            t.split(' ')
+                .filter(|w| w.chars().any(|c| c != '\u{640}'))
+                .count()
+        })
     };
     Some(Cover {
         start: first.start,
