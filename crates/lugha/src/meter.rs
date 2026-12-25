@@ -121,6 +121,15 @@ impl MeterProfile {
     pub fn kernel(&self) -> &verse::Profile {
         self.core.kernel()
     }
+    /// The canonical text of the lowered profile, the input of
+    /// [`MeterProfile::content_hash`] (`spec/certificate-v1.md` §1).
+    pub fn canonical_form(&self) -> String {
+        crate::identity::canonical(self)
+    }
+    /// The content hash that identifies this profile beside its id.
+    pub fn content_hash(&self) -> crate::identity::ContentHash {
+        crate::identity::content_hash(self)
+    }
 
     /// Exact verdict for the externally selected profile and context.
     pub fn recognize(

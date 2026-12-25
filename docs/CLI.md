@@ -24,7 +24,7 @@ examples illustrate declared profiles and are not quotations from poetry.
 ## Verse recognition
 
 ```text
-watad scan SADR AJUZ [--meter METER] [--circle] [--initial] [--context N]
+watad scan SADR AJUZ [--meter METER] [--circle] [--initial] [--context N] [--emit-cert FILE]
 ```
 
 ```sh
@@ -37,6 +37,38 @@ that option. For a declared single-line form, pass `''` as AJUZ.
 
 Matches show meter, profile family/revision, branch, class, original feet,
 changes and half-open beat spans. Certificates replay before display.
+
+`--emit-cert FILE` also writes each match's certificate, with the scope and the
+beats it covers, to FILE in the text of
+[certificate-v1](../spec/certificate-v1.md), and prints `wrote N
+certificate(s) to FILE`. Each record names its profile's id and content hash.
+With no match, no file is written and an existing FILE is left as it was.
+
+## Certificate replay
+
+```text
+watad verify FILE
+```
+
+```sh
+watad scan '//0/0 //0/0/0 //0/0 //0//0' '//0/0 //0/0/0 //0/ //0//0' --emit-cert tawil.cert
+watad verify tawil.cert
+```
+
+```text
+pass 1 · الطويل · profile 2000:1 · fnv1a64:deacac17fc595e1d · branch 1
+```
+
+Each record is checked against this build's profile of the family it names
+(`1000 + ID` circle, `2000 + ID` usage): the id must be equal, the content
+hash must be equal, and the certificate must replay on the record's beats
+under its context and initial flag, by the same `MeterProfile::check` that
+`scan` uses. One line per record, `pass N · …` or `fail N · REASON`. verify
+takes no options; the scope is the record's.
+
+A pass means the record's beats derive from that branch of that profile. It
+does not mean that no other meter fits them, that the beats are those of a
+text, or that the record's context is true: see certificate-v1 §3.
 
 ## Verse recognition from text
 
@@ -118,9 +150,9 @@ these facts. Beat input does not establish rhyme letters or تصريع.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Successful match/check or informational command; for `scan-text`, certified or ambiguous |
-| `1` | No match in the selected profiles (`scan-text`: no reading fits) |
-| `2` | Argument, beat-syntax, text, file, profile or output write error |
+| `0` | Successful match/check or informational command; for `scan-text`, certified or ambiguous; for `verify`, every record passes |
+| `1` | No match in the selected profiles (`scan-text`: no reading fits; `verify`: a record fails) |
+| `2` | Argument, beat-syntax, text, file, profile or output write error; for `verify`, a file that is not format 1 |
 | `3` | `scan-text` only: too many readings to scan |
 
 A closed stdout reader (`watad meters | head -3`) ends output only: the run

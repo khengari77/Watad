@@ -689,6 +689,16 @@ not trust them: it compares them with the externally selected profile and scope,
 checks the form index, the form context, the initial-only condition, and both
 half traces under the actual rules.
 
+A certificate written to a file ([certificate-v1](../spec/certificate-v1.md))
+is replayed by the same `verse::check`, through `MeterProfile::check`, on the
+beats and scope stored beside it. Decoding the file, comparing the record's id
+and content hash with the verifier's profile, and finding that profile by
+family are ordinary Rust outside the proof boundary; they can only refuse a
+record, never make `check` accept one. A pass therefore carries exactly the
+claim above, `legal(P, scope, sadr, ajuz, C)` for the verifier's own `P`, and
+no more: not that recognition would find no other profile, and not that the
+stored beats or scope are true of any text.
+
 The verse derivation relation is
 
 ```math
@@ -1077,6 +1087,10 @@ The following are outside the machine-checked proof boundary:
   signatures in ordinary Rust;
 - high-level adapter assembly and CLI display;
 - caller-supplied claims about tasri, ridf or rhyme evidence;
+- the certificate file format, its decoder and the profile content hash
+  (`watad_lugha::identity` and `portable`, tested and not proved). The hash is
+  64-bit FNV-1a, a checksum that detects edits but is not collision-resistant
+  and authenticates nothing;
 - Arabic orthography conversion and reading ambiguity (`watad-kitaba` and
   the enumerator `watad-taqti`, which are tested and not proved);
 - performance limits of exact search on long, ambiguous or unsatisfiable inputs;
@@ -1119,6 +1133,11 @@ historical oracle.
   original-coordinate normalization and conditional validity.
 - [`../crates/lugha/src/catalog.rs`](../crates/lugha/src/catalog.rs):
   ordinary-Rust catalog construction and exact deduplication.
+- [`../crates/lugha/src/identity.rs`](../crates/lugha/src/identity.rs) and
+  [`../crates/lugha/src/portable.rs`](../crates/lugha/src/portable.rs):
+  profile content hash and the certificate file format, outside the proof
+  boundary; [`../spec/certificate-v1.md`](../spec/certificate-v1.md) defines
+  both.
 - [`../crates/lugha/tests/compact_profiles.rs`](../crates/lugha/tests/compact_profiles.rs):
   compact/reference agreement, revision rejection and forbidden replay.
 - [`../crates/lugha/tests/baseline_fingerprint.rs`](../crates/lugha/tests/baseline_fingerprint.rs):

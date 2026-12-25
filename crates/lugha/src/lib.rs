@@ -24,11 +24,17 @@
 //! [`meter`] and [`catalog`] expose circle-bound source profiles through the
 //! generic Verus-checked recognition/certificate/poem kernel. Profile identity,
 //! contexts, binding classes and terminal restrictions are explicit data.
+//! [`identity`] gives each profile a content hash beside its id, and
+//! [`portable`] writes a certificate with the beats it covers as text that
+//! another build replays (`spec/certificate-v1.md`); both are ordinary Rust
+//! outside the proof boundary.
 
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+pub mod identity;
 pub mod meter;
+pub mod portable;
 pub mod program;
 
 use watad_types::{Beat, Foot, FootId};
