@@ -5,12 +5,14 @@ use std::process::ExitCode;
 use watad_lugha::{
     catalog,
     meter::{MeterProfile, Scope},
+    portable::{self, Portable},
 };
 
 const HELP: &str = "Watad — explicit beat-level recognition\n\
   watad meters\n\
   watad example METER [FORM] [--circle]\n\
-  watad scan SADR AJUZ [--meter METER] [--circle] [--initial] [--context N]\n\
+  watad scan SADR AJUZ [--meter METER] [--circle] [--initial] [--context N] [--emit-cert FILE]\n\
+  watad verify FILE\n\
   watad scan-text SADR AJUZ [--meter METER] [--circle] [--initial] [--context N]\n\
   watad poem FILE [--meter METER] [--circle]\n\
 METER is a 0–21 circle-order ID or an Arabic meter name. Beats: / or 1 = moving,\n\
@@ -20,7 +22,9 @@ is ordinary, 1 tasri (first verse only), 2 supplied ridf evidence for Basit, 3 b
 --circle selects unchanged generated forms, including unused rotations.\n\
 The usage catalog is a documented source subset, not a complete classical oracle.\n\
 scan-text reads fully vocalized Arabic by spec/orthography/kitaba-v1.md and\n\
-scans every reading its choice sites allow; scan and poem take beats.";
+scans every reading its choice sites allow; scan and poem take beats.\n\
+--emit-cert writes each match's certificate with its beats to FILE\n\
+(spec/certificate-v1.md); verify replays such a file against this build.";
 
 /// State of stdout for one run.
 enum Sink {
@@ -111,6 +115,8 @@ enum Verdict {
     Nothing,
     /// Too many readings to scan.
     TooMany,
+    /// A certificate file with a record that does not verify.
+    Rejected,
 }
 
 impl Verdict {
@@ -213,6 +219,36 @@ fn scan_text(
     })
 }
 
+/// Replay every record of a certificate file against this build's catalog.
+fn verify(file: &str, out: &mut Out) -> Result<Verdict, String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let records = portable::decode(&bytes).map_err(|e| format!("{file}: {e}"))?;
+    let mut all = true;
+    for (k, r) in records.iter().enumerate() {
+        let id = r.profile;
+        match r.verify_builtin() {
+            Ok(p) => out.out(format_args!(
+                "pass {} · {} · profile {}:{} · {} · branch {}",
+                k + 1,
+                p.definition().meter.name_ar(),
+                id.family,
+                id.revision,
+                r.hash,
+                r.form
+            )),
+            Err(e) => {
+                all = false;
+                out.out(format_args!("fail {} · {e}", k + 1));
+            }
+        }
+    }
+    Ok(if all {
+        Verdict::Found
+    } else {
+        Verdict::Rejected
+    })
+}
+
 fn run(out: &mut Out) -> Result<Verdict, String> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] || args == ["help"] {
@@ -224,13 +260,22 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
     let mut initial = false;
     let mut context = 0;
     let mut meter = None;
+    let mut emit = None;
+    let mut optioned = false;
     let mut positional = Vec::new();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--circle" => circle = true,
-            "--initial" => initial = true,
-            "--meter" | "--context" => {
+            "--circle" => {
+                circle = true;
+                optioned = true;
+            }
+            "--initial" => {
+                initial = true;
+                optioned = true;
+            }
+            "--meter" | "--context" | "--emit-cert" => {
+                optioned = true;
                 let option = &args[i];
                 i += 1;
                 let value = args
@@ -238,6 +283,11 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
                     .ok_or_else(|| format!("{option} requires a value"))?;
                 if option == "--meter" {
                     meter = Some(value.clone());
+                } else if option == "--emit-cert" {
+                    if command != "scan" {
+                        return Err("--emit-cert applies to scan only".into());
+                    }
+                    emit = Some(value.clone());
                 } else {
                     context = value.parse::<u16>().map_err(|_| "context must be a u16")?;
                 }
@@ -331,8 +381,26 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
                     }
                 }
             }
+            if let (Some(file), false) = (&emit, found.is_empty()) {
+                let mut records = Vec::new();
+                for m in &found {
+                    let p = &profiles[m.profile];
+                    records.push(
+                        Portable::new(p, scope, &s, &a, &m.certificate)
+                            .ok_or("certificate replay failed")?,
+                    );
+                }
+                std::fs::write(file, portable::encode(&records))
+                    .map_err(|e| format!("{file}: {e}"))?;
+                out.out(format_args!(
+                    "wrote {} certificate{} to {file}",
+                    records.len(),
+                    if records.len() == 1 { "" } else { "s" }
+                ));
+            }
             Ok(Verdict::of(!found.is_empty()))
         }
+        "verify" if positional.len() == 1 && !optioned => verify(&positional[0], out),
         "scan-text" if positional.len() == 2 => {
             let profiles = load(circle, meter.as_deref())?;
             let scope = Scope { context, initial };
@@ -403,6 +471,7 @@ fn main() -> ExitCode {
             finish(out, ExitCode::from(1))
         }
         Ok(Verdict::TooMany) => finish(out, ExitCode::from(3)),
+        Ok(Verdict::Rejected) => finish(out, ExitCode::from(1)),
         Err(e) => {
             eprintln!("{e}");
             ExitCode::from(2)

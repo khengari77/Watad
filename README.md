@@ -22,7 +22,9 @@ that distinction when applying زحاف and عِلّة.
 
 - Five circles, 22 rotations, and usage profiles for the sixteen used meters.
 - Structural transformations with original-letter coordinates and ownership checks.
-- Exact beat recognition and replayable span certificates.
+- Exact beat recognition and replayable span certificates, which
+  `watad scan --emit-cert` writes to a [versioned text file](spec/certificate-v1.md)
+  and `watad verify` replays.
 - Whole-poem checks for meter, ضرب class, context, and existence requirements.
 - A Rust mathematical core whose annotated executable source is checked by Verus.
 
@@ -93,7 +95,9 @@ read-only development tool, outside the proof boundary; see
 
 See the [API guide](docs/API.md) for profile selection, error semantics,
 contexts, certificates, and custom definitions. Workspace version `0.0.0`
-does not promise stable APIs or a stable certificate serialization format.
+does not promise stable APIs. Certificate files carry a format version and the
+content hash of their profile ([format 1](spec/certificate-v1.md)); a later
+build may refuse an older version or profile.
 
 ## Guarantees and scope
 

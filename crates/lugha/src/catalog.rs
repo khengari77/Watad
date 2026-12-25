@@ -84,6 +84,22 @@ pub fn circle(meter: MeterName) -> Result<MeterProfile, meter::Error> {
     })
 }
 
+/// The built-in profile of id family `family`, whatever its revision: circle
+/// profiles are `1000 + id`, usage profiles `2000 + id`. `None` if no meter
+/// has that family, or the rotation has no usage profile.
+pub fn by_family(family: u16) -> Result<Option<MeterProfile>, meter::Error> {
+    for meter in meters() {
+        let id = meter.id() as u16;
+        if family == 1000 + id {
+            return circle(meter).map(Some);
+        }
+        if family == 2000 + id {
+            return hashimi(meter);
+        }
+    }
+    Ok(None)
+}
+
 fn body(meter: MeterName, base: FootId) -> Vec<Vec<Change>> {
     use MeterName::*;
     use Zihaf::*;

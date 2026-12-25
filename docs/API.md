@@ -63,6 +63,13 @@ profiles use revision `2`; other built-in usage profiles retain revision `1`.
 The revision changes identify changed form/choice certificate coordinates.
 IDs label definitions; they are
 not hashes, authentication, or substitutes for the actual profile data.
+`content_hash()` is the 64-bit FNV-1a of `canonical_form()`, the lowered
+kernel and requirement groups as text, without the id
+([certificate-v1](../spec/certificate-v1.md) §1). It follows content, so it
+changes when a profile is edited, but it is a checksum, not a cryptographic
+hash. `crates/lugha/tests/profile_identity.rs` pins it for every built-in
+profile. `catalog::by_family(family)` returns the built-in profile of a family:
+circle or usage.
 See [coverage and conventions](../spec/profiles/classical-v1.md).
 
 ## Verse recognition and explanation
@@ -118,10 +125,20 @@ Ordinary two-half forms do not match empty ajuz.
 Its public fields are untrusted claims. Check against the expected profile,
 scope and original input before indexing or displaying a derivation.
 
-Certificates are in-memory values. No stable serialization or cross-version
-persistence contract is supplied. Form order and alternative indices are
-observable: a certificate belongs to the exact definition used for replay.
-Matching IDs alone do not make different definitions interchangeable.
+Form order and alternative indices are observable: a certificate belongs to
+the exact definition used for replay. Matching IDs alone do not make different
+definitions interchangeable.
+
+`watad_lugha::portable` writes a certificate with its scope and beats as text
+([certificate-v1](../spec/certificate-v1.md) §2). `Portable::new(profile,
+scope, sadr, ajuz, certificate)` makes a record only if the certificate
+replays; it names the profile's id and content hash. `encode` and
+`portable::encode` write one record or a file of them; `portable::decode`
+reads only the canonical form, is total, and returns a `DecodeError` for
+anything else, including another format version. A decoded record is a claim:
+`verify(profile)` accepts it only if the id and the content hash are the
+profile's and `profile.check` replays it, and `verify_builtin()` does the same
+against this build's catalog. A `Rejection` says which step failed.
 
 ## Custom definitions
 

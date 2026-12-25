@@ -12,7 +12,9 @@ source data in `watad_lugha::catalog`.
   requirement-preservation contracts.
 
 Profiles are externally supplied authority. IDs are version labels, not hashes
-or authentication. Circle-bound construction checks retained original feet,
+or authentication; beside the id, each profile has a content hash of its
+lowered form ([certificate-v1](../certificate-v1.md) §1), a checksum that
+follows its content but authenticates nothing either. Circle-bound construction checks retained original feet,
 programs, exclusions and metadata before sealing the compiled representation.
 Equal beat surfaces do not replace different ownership.
 
