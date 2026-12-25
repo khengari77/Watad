@@ -11,6 +11,7 @@ dependencies. These examples do not assume publication on crates.io.
 | Vocalized text to beats | `watad_kitaba::convert`, `watad_kitaba::check` |
 | Every reading of a verse, scanned | `watad_taqti::scan`, `watad_taqti::check` |
 | A foot's words | `watad_taqti::cover` |
+| Text with missing marks: its beat-string set, and the meters it may fit | `watad_kitaba::skeleton`, `watad_taqti::skeleton::scan`, `watad_taqti::skeleton::check` |
 | Certificate files | `watad_lugha::portable`, `watad_taqti::composed` |
 | Enumerate meters | `watad_lugha::catalog::meters` |
 | Usage profile | `watad_lugha::catalog::hashimi` |
@@ -46,6 +47,18 @@ choice sites) and every reading with its matches. Text kitaba refuses is an
 `Error`, not an outcome. `watad_taqti::check` replays a scan. `Policy`
 chooses which choices are enumerated and the cap; `scan` uses
 `Policy::DEFAULT`, which enumerates all of them.
+
+`watad_kitaba::skeleton(text)` reads a hemistich whose marks may be missing
+and returns a `Skeleton`: the set of beat strings its vocalizations may give
+under the constraints U1–U8 of kitaba-v1's "Missing marks", held as an
+automaton (`start`, `step`, `accepting`, `accepts`). It is not a reading and
+has no trace. `watad_taqti::skeleton::scan(profiles, scope, sadr, ajuz)`
+intersects the two sets with each profile's language and returns which
+profiles survive, each with one string of each set that it accepts and its
+certificate for them (evidence that it survives, not a reading), and an
+`Outcome`: `Unique`, `Several`, `None`, or `TooMany` past
+`skeleton::WORK` automaton steps. `skeleton::check` replays the survivors
+and the outcome; that no other profile survives is the search's claim.
 
 ## Profile selection
 

@@ -53,6 +53,28 @@ the cap counts as the fault `TooMany`. An edit where the gold has a beat that th
 read beat and is counted as `missing`. The report lists every kitaba
 hemistich that differs from the gold, and every verse's outcome.
 
+Then the skeleton mode (`watad_taqti::skeleton`, kitaba-v1 "Missing
+marks"), three times, each with marks taken away from the seed text by
+`Strip`:
+
+- **kept**: none; the vocalized text read as text whose marks may be
+  missing (so a letter with a vowel may still lack a shadda, and an
+  unmarked long vowel may be any letter);
+- **endings**: every sukun, and every mark of each word's ending (its last
+  letter that is not ا or ى, and what follows it), as much printed text
+  leaves them out;
+- **all**: every mark but the dagger alif (the seed has none).
+
+For each: how many of the letters that can carry a mark (all but ا, ٱ, ى
+and آ) carry none; how many of
+kitaba's readings of the vocalized hemistichs (every choice vector) and of
+the gold hemistichs are in the stripped text's set, which soundness requires
+to be all of them; and per verse unique (one meter), several, none, error or
+too many, with how often the unique meter is the label and how often the label
+is among several, and the mean number of surviving meters. A unique meter is a
+claim relative to the constraints U1–U8, not a reading, so the mode has no
+beats to compare with the gold.
+
 `--json` writes the same counts, with no rates, for diffing.
 [`results/seed-v1.json`](results/seed-v1.json) is the summary of the seed, and
 a test fails when it no longer matches. A change that moves a number
@@ -85,8 +107,9 @@ classical poems. Its header says how they were made.
   recognition. They are not human-adjudicated, so kitaba agreeing with them
   shows that the converter reproduces the table on these lines, not that the
   table reads poetry correctly. That needs a gold set read by people.
-- **Diacritic density.** Every seed verse is fully vocalized, so results
-  cannot yet be split into full, partial and none.
+- **Diacritic density in real text.** Every seed verse is fully vocalized.
+  The skeleton runs take marks away by fixed rules, which is not how printed
+  text leaves them out, so their split by density is synthetic.
 - **Accuracy against coverage.** There is no score to rank abstentions by.
 - **Whether the other readings are right.** The gold has one reading per
   verse, the default one. Enumeration can only add meters; a reading that

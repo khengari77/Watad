@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-use watad_eval::{Outcome, SEED, evaluate, json, parse_gold, profiles};
+use watad_eval::{Outcome, SEED, Strip, evaluate, json, parse_gold, profiles};
 
 const RESULTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/results/seed-v1.json");
 
@@ -26,6 +26,44 @@ fn every_seed_row_recognizes_as_its_check_column_says() {
     for p in &profiles {
         let meter = p.definition().meter;
         assert!(verses.iter().any(|v| v.meter == meter), "{meter:?}");
+    }
+}
+
+/// The skeleton set is sound on the seed: with the marks of each setting
+/// taken away, each hemistich's set holds its gold beats and every reading
+/// kitaba gives the vocalized text, and each verse's label survives.
+#[test]
+fn every_seed_hemistich_stripped_holds_its_readings() {
+    let profiles = profiles();
+    let verses = parse_gold(&std::fs::read_to_string(SEED).unwrap(), &profiles).unwrap();
+    let scope = watad_lugha::meter::Scope {
+        context: 0,
+        initial: false,
+    };
+    for verse in &verses {
+        for strip in Strip::ALL {
+            let text = [strip.apply(&verse.text[0]), strip.apply(&verse.text[1])];
+            for (half, stripped) in text.iter().enumerate() {
+                let set = watad_kitaba::skeleton(stripped).unwrap();
+                assert!(set.accepts(&verse.gold[half]), "{} {half}", verse.id);
+                let watad_taqti::Readings::All(all) = watad_taqti::Policy::DEFAULT
+                    .readings(&verse.text[half], watad_taqti::CAP)
+                    .unwrap()
+                else {
+                    panic!("{}", verse.id)
+                };
+                for reading in all {
+                    assert!(set.accepts(&reading.beats()), "{} {half}", verse.id);
+                }
+            }
+            let result = watad_taqti::skeleton::scan(&profiles, scope, &text[0], &text[1]).unwrap();
+            let meters = match result.outcome {
+                watad_taqti::skeleton::Outcome::Unique(m) => vec![m],
+                watad_taqti::skeleton::Outcome::Several(ms) => ms,
+                other => panic!("{}: {other:?}", verse.id),
+            };
+            assert!(meters.contains(&verse.meter), "{} {:?}", verse.id, strip);
+        }
     }
 }
 

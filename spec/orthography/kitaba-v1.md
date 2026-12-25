@@ -40,7 +40,9 @@ Input is one hemistich, vocalized as it is recited. Not covered:
   الجمع, صرف الممنوع and the rest.
 - **A verse whose halves share a word** (المدوَّر), and a verse recited
   without a pause between its halves.
-- **Text with missing marks.**
+- **Text with missing marks**, in `convert`. The section Missing marks
+  below gives a separate mode that bounds what such text may give, without
+  reading it.
 
 ## Input
 
@@ -67,7 +69,8 @@ K16, with K14): دَعَوا is read as دَعَوْا. The dual دَعَوَا 
 
 Printed vocalization often leaves out more than this: the vowel before a long
 vowel (يَقولُ), the sukun, or the hamza. Such text is outside this contract.
-Much of it is rejected, and some of it is read wrongly without an error.
+Much of it is rejected, and some of it is read wrongly without an error. The
+section Missing marks takes such text in another way.
 
 ## Rules
 
@@ -362,6 +365,85 @@ The list is not complete: a word of the same kind that is not on it is read
 as written, and so read wrongly. Matching by letters also refuses a few words
 that are spelled alike, such as لَكُنَّا.
 
+## Missing marks
+
+`watad_kitaba::skeleton` reads a hemistich whose marks may be missing, and
+gives the set of beat strings its vocalizations may give: no reading, and no
+guess at one. `watad_taqti::skeleton` intersects the sets of a verse with
+the meter profiles (`watad scan-text --skeleton`). `convert` is unchanged:
+it still refuses a letter with no mark where it needs one.
+
+**Input contract.** The text has the alphabet of Input. The marks that are
+written are right. A missing mark may be any of fatha, damma, kasra, sukun,
+shadda and the tanwin, alone or in the combinations `convert` reads, but not
+the dagger alif, which the mode reads where it is written (U2). Every mark
+of a letter may be missing, or only some: a letter with a vowel may lack a
+shadda, and a letter with a shadda may lack its vowel.
+
+**Claim.** For every vocalization of the text that fills the missing marks
+within U1–U4, and every choice vector, if `convert` reads it, its beats are in
+the set. So if the sets of a verse meet only the profiles of one meter M,
+every such reading that fits a selected profile fits M: a claim relative to
+these constraints and to this table, not a reading of the verse. The set is
+an over-approximation: most of its strings are no reading, and none of them
+is printed as one.
+
+Each constraint is sound for the reason given: U1–U3 restate the contract,
+and U4–U8 hold of every reading `convert` gives.
+
+| Id | Constraint | Why it is sound |
+| --- | --- | --- |
+| U1 | A letter keeps its written marks: it is given only whole marks that contain them. | The contract: written marks are right. |
+| U2 | No dagger alif is added. One that is written is read with a fatha or no vowel. | The contract. The words that are read with an ا that is not written are those of lexicon-v1 (U8). |
+| U3 | A word's first letter is not given a missing sukun or shadda. | A word does not begin with a ساكن: that is what همزة الوصل is for [A3]. Written, they are kept. |
+| U4 | A missing tanwin goes only on the last letter of a word, or on the letter before the ا or ى that ends it. | `convert` refuses any letter after a tanwin but that ا or ى (K13). |
+| U5 | Each letter gives one of the beat strings of its row below. | The rows list what K01–K18 give for that letter, whole marks and place. |
+| U6 | Before a word that opens with ا or ٱ, the last letter read in a word (also when only an unmarked ا or ى follows it) may lose its last ساكن or turn it متحرك. | K15 and K16. |
+| U7 | Two ساكن beats meet only where a ساكن that may be a long vowel (an ا, ى, آ, و or ي, a dagger alif, or an added letter of U8) is followed by the ساكن half of a doubled letter of the same word, or as the last two beats of the hemistich. | `convert` refuses every other meeting (Two ساكن letters, above). |
+| U8 | A word whose letters fit an entry of lexicon-v1, with each written mark among the entry's where the entry fixes it, may be read by the entry: its silent letters give nothing, an added letter adds a long ساكن. A word that is refused by its letters (Refused words) is read only that way, and is an error if it fits no entry. | `convert` reads a word by the first entry its marks fit, and refuses the rest of these words. |
+
+The rows of U5, for a letter that is not ا, ٱ, ى or آ, by its whole marks.
+"Lengthened" is the last letter of the hemistich (K17), and a ه that ends a
+word that is not its first letter, before a word that does not open with ا or
+ٱ (K18).
+
+| Whole marks | Beats |
+| --- | --- |
+| a vowel | `/`; also `/0` where lengthened |
+| a shadda and a vowel | `0/`; also `0/0` where lengthened |
+| a sukun | `0` |
+| a tanwin | `/0` |
+| a shadda and a tanwin | `0/0` |
+| none | `/` for إ and before an unmarked ا or ى; `0` after ا or ٱ, for ل after ل, and for و or ي that is not a word's first letter; nothing for ل after ا, ٱ or ل with a letter after it |
+| a written dagger alif, with a fatha or none | `/0`; `0/0` with a shadda; `0` for و or ي that is not a word's first letter, with no vowel |
+
+The other letters, which carry no mark:
+
+| Letter | Beats |
+| --- | --- |
+| ا that opens a word | `/` as the first letter of the hemistich, otherwise nothing |
+| any other ا | `0`; also nothing when it ends its word or follows only أ و ف ب ك ل |
+| ٱ | `/` as the first letter of the hemistich, otherwise nothing |
+| ى | `0`; also nothing when it ends its word |
+| آ | `/0` |
+
+A written mark that `convert` never reads on its letter, whatever is added to
+it (a vowel on ا, a sukun with a shadda, a dagger alif with a damma), is an
+error, as is a word refused by its letters that fits no entry.
+
+The search through the profiles takes at most `watad_taqti::skeleton::WORK`
+steps of the automaton (2^20) over a verse. Past that the result is "too
+many" and no meter is named. The sixteen usage profiles hold 4,982 paths in
+all, so the bound is not reached with the built-in catalogs.
+
+The claim is tested, not proved: `crates/kitaba/tests/skeleton.rs` takes
+every vector above, and random text, with the marks of one letter or of two
+near letters taken away, wholly or in part, puts back every combination of
+marks U1–U4 allow, and checks that every reading `convert` gives under every
+choice vector is in the set. `tools/eval/tests/seed.rs` checks the same for
+every hemistich of the seed with its marks taken away three ways.
+`crates/kitaba/src/skeleton.rs` tests each row.
+
 ## Limits
 
 - **The table is a reading of its sources, not a proof.** Whether it matches
@@ -381,6 +463,11 @@ that are spelled alike, such as لَكُنَّا.
 - **أنا is read as written**, with its ا, also where recitation drops it.
 - **Refused words are a list**, as the section above says, and so is
   lexicon-v1.
+- **The Missing marks set is sound only relative to `convert` and its
+  contract.** A word read with an ا that is not written and not in lexicon-v1
+  (سمٰوات spelled سموات), a word that opens with a written ساكن, or a mark
+  written wrongly is outside it. U1–U8 are a subset of what `convert`
+  checks: the set holds many strings that no vocalization gives.
 
 ## Sources
 

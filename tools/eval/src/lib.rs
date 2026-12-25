@@ -11,6 +11,11 @@
 //! sixteen usage profiles, with no caller-supplied context, as the end-to-end
 //! test of `watad-kitaba` does.
 //!
+//! [`skeleton`] runs the mode for text with missing marks
+//! ([`watad_taqti::skeleton`]) on the verses with marks taken away by each
+//! [`Strip`], and counts how often one meter survives and whether it is the
+//! label.
+//!
 //! Nothing here reads the network. The gold format is described in
 //! `tools/eval/README.md`.
 #![forbid(unsafe_code)]
@@ -483,6 +488,183 @@ pub struct Summary {
     pub rows: Vec<Row>,
     /// Each kitaba hemistich that differs from the gold.
     pub disagreements: Vec<String>,
+    /// The skeleton mode, once for each [`Strip`].
+    pub skeleton: Vec<Skeleton>,
+}
+
+/// Which marks the skeleton runs take away before they read a verse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strip {
+    /// None: the vocalized text, read as text whose marks may be missing.
+    Kept,
+    /// Every sukun, and every mark of each word's ending: its last letter
+    /// that is not ا or ى, and what follows it.
+    Endings,
+    /// Every mark but the dagger alif, which the mode reads as written.
+    All,
+}
+
+impl Strip {
+    /// In the order of the report's columns.
+    pub const ALL: [Strip; 3] = [Strip::Kept, Strip::Endings, Strip::All];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Strip::Kept => "kept",
+            Strip::Endings => "endings",
+            Strip::All => "all",
+        }
+    }
+
+    /// `text` with the marks of this setting taken away.
+    pub fn apply(self, text: &str) -> String {
+        let mark = |c: char| ('\u{64B}'..='\u{652}').contains(&c);
+        match self {
+            Strip::Kept => text.into(),
+            Strip::All => text.chars().filter(|c| !mark(*c)).collect(),
+            Strip::Endings => text
+                .split(' ')
+                .map(|word| {
+                    let chars: Vec<char> = word.chars().collect();
+                    // The ending: the last letter that is not ا or ى, and
+                    // what follows it.
+                    let cut = chars
+                        .iter()
+                        .rposition(|c| !mark(*c) && !matches!(c, 'ا' | 'ى' | '\u{640}' | '\u{670}'))
+                        .unwrap_or(chars.len());
+                    let (stem, ending) = chars.split_at(cut);
+                    stem.iter()
+                        .filter(|c| **c != '\u{652}')
+                        .chain(ending.iter().filter(|c| !mark(**c)))
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
+        }
+    }
+}
+
+/// The skeleton mode under one [`Strip`] setting, over every verse. Rates
+/// are left to the reader of the summary.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Skeleton {
+    pub strip: String,
+    pub verses: usize,
+    /// Letters of the stripped text that can carry a mark, and those that
+    /// carry none, over the hemistichs the mode reads.
+    pub markable: usize,
+    pub unmarked: usize,
+    /// Kitaba's readings of the vocalized hemistichs under every choice
+    /// vector, and those whose beats are in the stripped text's set.
+    pub readings: usize,
+    pub held: usize,
+    /// Gold hemistichs whose beats are in the set.
+    pub hemistichs: usize,
+    pub gold_held: usize,
+    pub unique: usize,
+    /// Unique verses whose meter is the label.
+    pub unique_right: usize,
+    pub several: usize,
+    /// Verses with several meters, the label among them.
+    pub several_with_label: usize,
+    pub none: usize,
+    pub error: usize,
+    pub too_many: usize,
+    /// Surviving meters, summed over the verses that have an outcome.
+    pub meters: usize,
+    pub rows: Vec<SkeletonRow>,
+}
+
+/// One verse's outcome in the skeleton mode: `unique الطويل`, `several …`,
+/// `none`, `too many`, or `error FAULT`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SkeletonRow {
+    pub id: String,
+    pub outcome: String,
+}
+
+/// Every reading of `text` under every choice vector, or none if kitaba
+/// refuses it or it has more than [`watad_taqti::CAP`] sites.
+fn every_reading(text: &str) -> Vec<Vec<Beat>> {
+    match watad_taqti::Policy::DEFAULT.readings(text, watad_taqti::CAP) {
+        Ok(watad_taqti::Readings::All(all)) => all.iter().map(|r| r.beats()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Runs the skeleton mode on every verse with the marks of `strip` taken
+/// away, with no caller-supplied context, under the search cap `cap`
+/// ([`watad_taqti::skeleton::WORK`] in [`evaluate`]).
+pub fn skeleton(
+    strip: Strip,
+    verses: &[Verse],
+    profiles: &[MeterProfile],
+    cap: usize,
+) -> Result<Skeleton, String> {
+    let scope = Scope {
+        context: 0,
+        initial: false,
+    };
+    let mut out = Skeleton {
+        strip: strip.name().into(),
+        ..Skeleton::default()
+    };
+    for verse in verses {
+        out.verses += 1;
+        let text = [strip.apply(&verse.text[0]), strip.apply(&verse.text[1])];
+        for ((stripped, vocalized), gold) in text.iter().zip(&verse.text).zip(&verse.gold) {
+            let Ok(set) = watad_kitaba::skeleton(stripped) else {
+                continue;
+            };
+            out.markable += set.markable();
+            out.unmarked += set.unmarked();
+            out.hemistichs += 1;
+            out.gold_held += usize::from(set.accepts(gold));
+            for beats in every_reading(vocalized) {
+                out.readings += 1;
+                out.held += usize::from(set.accepts(&beats));
+            }
+        }
+        let outcome =
+            match watad_taqti::skeleton::scan_with(profiles, scope, &text[0], &text[1], cap) {
+                Ok(result) => {
+                    use watad_taqti::skeleton::Outcome as O;
+                    match &result.outcome {
+                        O::Unique(m) => {
+                            out.unique += 1;
+                            out.meters += 1;
+                            out.unique_right += usize::from(*m == verse.meter);
+                            format!("unique {}", m.name_ar())
+                        }
+                        O::Several(ms) => {
+                            out.several += 1;
+                            out.meters += ms.len();
+                            out.several_with_label += usize::from(ms.contains(&verse.meter));
+                            let names: Vec<_> = ms.iter().map(|m| m.name_ar()).collect();
+                            format!("several {}", names.join(" "))
+                        }
+                        O::None => {
+                            out.none += 1;
+                            "none".into()
+                        }
+                        O::TooMany { .. } => {
+                            out.too_many += 1;
+                            "too many".into()
+                        }
+                    }
+                }
+                Err(watad_taqti::Error::Text { error, .. }) => {
+                    out.error += 1;
+                    format!("error {:?}", error.fault)
+                }
+                Err(watad_taqti::Error::Profile(e)) => return Err(e.to_string()),
+            };
+        out.rows.push(SkeletonRow {
+            id: verse.id.clone(),
+            outcome,
+        });
+    }
+    Ok(out)
 }
 
 fn beats(beats: &[Beat]) -> String {
@@ -631,6 +813,10 @@ pub fn evaluate(
         });
     }
     let [gold, kitaba, enumerated, naive] = scores;
+    let skeleton = Strip::ALL
+        .iter()
+        .map(|strip| self::skeleton(*strip, verses, profiles, watad_taqti::skeleton::WORK))
+        .collect::<Result<_, _>>()?;
     Ok(Summary {
         file: file.into(),
         verses: verses.len(),
@@ -641,6 +827,7 @@ pub fn evaluate(
         majority: majority(verses),
         rows,
         disagreements,
+        skeleton,
     })
 }
 
@@ -747,7 +934,77 @@ pub fn report(s: &Summary) -> String {
             r.id, r.label, r.gold, r.kitaba, r.enumerated, r.naive
         );
     }
+    skeleton_report(s, &mut out);
     out
+}
+
+/// A row of the skeleton table: its name, and its cell for one setting.
+type SkeletonLine = (&'static str, fn(&Skeleton) -> String);
+
+/// The skeleton runs, one column for each [`Strip`].
+fn skeleton_report(s: &Summary, out: &mut String) {
+    let _ = writeln!(
+        out,
+        "\nskeleton mode, marks taken away (a unique meter is a claim relative to \
+         kitaba-v1's constraints U1-U8, not a reading):\n"
+    );
+    let _ = write!(out, "{:<30}", "");
+    for (k, x) in s.skeleton.iter().enumerate() {
+        if k + 1 < s.skeleton.len() {
+            let _ = write!(out, "{:<20}", x.strip);
+        } else {
+            let _ = write!(out, "{}", x.strip);
+        }
+    }
+    let _ = writeln!(out);
+    let lines: [SkeletonLine; 11] = [
+        ("letters with no mark", |x| ratio(x.unmarked, x.markable)),
+        ("readings in the set", |x| ratio(x.held, x.readings)),
+        ("gold beats in the set", |x| {
+            ratio(x.gold_held, x.hemistichs)
+        }),
+        ("unique", |x| ratio(x.unique, x.verses)),
+        ("meter right when unique", |x| {
+            ratio(x.unique_right, x.unique)
+        }),
+        ("several", |x| ratio(x.several, x.verses)),
+        ("label among several", |x| {
+            ratio(x.several_with_label, x.several)
+        }),
+        ("none", |x| ratio(x.none, x.verses)),
+        ("error", |x| ratio(x.error, x.verses)),
+        ("too many", |x| ratio(x.too_many, x.verses)),
+        ("meters per verse", |x| {
+            let n = x.unique + x.several + x.none;
+            if n == 0 {
+                format!("{}/0", x.meters)
+            } else {
+                format!("{}/{n} ({:.1})", x.meters, x.meters as f64 / n as f64)
+            }
+        }),
+    ];
+    for (name, f) in lines {
+        let _ = write!(out, "{name:<30}");
+        for (k, x) in s.skeleton.iter().enumerate() {
+            let cell = f(x);
+            if k + 1 < s.skeleton.len() {
+                let _ = write!(out, "{cell:<20}");
+            } else {
+                let _ = write!(out, "{cell}");
+            }
+        }
+        let _ = writeln!(out);
+    }
+    let names: Vec<_> = s.skeleton.iter().map(|x| x.strip.as_str()).collect();
+    let _ = writeln!(out, "\nskeleton verses (label: {}):", names.join(" | "));
+    for (i, r) in s.rows.iter().enumerate() {
+        let cells: Vec<_> = s
+            .skeleton
+            .iter()
+            .map(|x| x.rows.get(i).map_or("", |r| r.outcome.as_str()))
+            .collect();
+        let _ = writeln!(out, "  {} ({}): {}", r.id, r.label, cells.join(" | "));
+    }
 }
 
 /// The summary as pretty JSON, ending with a line break.
@@ -1184,6 +1441,25 @@ kitaba disagreements:
 verses (label: gold | kitaba | enumerated | naive):
   imru (الطويل): certified الطويل | certified الطويل | certified الطويل | none
   x (الهزج): none | error Unsupported | error Unsupported | none
+
+skeleton mode, marks taken away (a unique meter is a claim relative to kitaba-v1's constraints U1-U8, not a reading):
+
+                              kept                endings             all
+letters with no mark          4/41 (9.8%)         22/41 (53.7%)       44/44 (100.0%)
+readings in the set           6/6 (100.0%)        6/6 (100.0%)        6/6 (100.0%)
+gold beats in the set         2/3 (66.7%)         2/3 (66.7%)         2/4 (50.0%)
+unique                        1/2 (50.0%)         0/2 (0.0%)          0/2 (0.0%)
+meter right when unique       1/1 (100.0%)        0/0                 0/0
+several                       0/2 (0.0%)          1/2 (50.0%)         1/2 (50.0%)
+label among several           0/0                 1/1 (100.0%)        1/1 (100.0%)
+none                          0/2 (0.0%)          0/2 (0.0%)          1/2 (50.0%)
+error                         1/2 (50.0%)         1/2 (50.0%)         0/2 (0.0%)
+too many                      0/2 (0.0%)          0/2 (0.0%)          0/2 (0.0%)
+meters per verse              1/1 (1.0)           4/1 (4.0)           10/2 (5.0)
+
+skeleton verses (label: kept | endings | all):
+  imru (الطويل): unique الطويل | several الطويل البسيط الكامل الخفيف | several الطويل المديد البسيط الكامل الرجز الرمل المنسرح الخفيف المتقارب المتدارك
+  x (الهزج): error Unsupported | error Unsupported | none
 ";
         assert_eq!(report(&summary), expected);
         let json = json(&summary);
@@ -1196,6 +1472,80 @@ verses (label: gold | kitaba | enumerated | naive):
         assert_eq!(value["enumerated"]["readings"], 4);
         assert_eq!(value["rows"][0]["enumerated"], "certified الطويل");
         assert_eq!(value["disagreements"][1], "x عجز: read /0/0, gold /");
+        assert_eq!(value["skeleton"][2]["strip"], "all");
+        assert_eq!(value["skeleton"][2]["unmarked"], 44);
+        assert_eq!(
+            value["skeleton"][1]["rows"][1]["outcome"],
+            "error Unsupported"
+        );
+    }
+
+    #[test]
+    fn each_strip_takes_away_its_marks() {
+        let text = "بِسِقْطِ اللِّوَى كُلَيْبًا قَـالَ هَٰذَا";
+        assert_eq!(Strip::Kept.apply(text), text);
+        assert_eq!(Strip::All.apply(text), "بسقط اللوى كليبا قـال هٰذا");
+        // The sukun, and the marks from each word's last letter that is not
+        // ا or ى.
+        assert_eq!(Strip::Endings.apply(text), "بِسِقط اللِّوى كُلَيبا قَـال هَٰذا");
+        let names: Vec<_> = Strip::ALL.iter().map(|s| s.name()).collect();
+        assert_eq!(names, ["kept", "endings", "all"]);
+    }
+
+    #[test]
+    fn the_skeleton_run_counts_each_kind_and_the_readings_in_its_sets() {
+        let p = profiles();
+        let rows = [
+            row("imru", "الطويل", [SADR, AJUZ], GOLD),
+            row(
+                "key",
+                "الطويل",
+                ["طَوِيلٌ لَهُ دُونَ الْبُحُورِ فَضَائِلُ", "فَعُولُنْ مَفَاعِيلُنْ فَعُولُنْ مَفَاعِلُ"],
+                ["//0/0//0/0/0//0/0//0//0", "//0/0//0/0/0//0/0//0//0"],
+            ),
+            row(
+                "wrong",
+                "الهزج",
+                ["طَوِيلٌ لَهُ دُونَ الْبُحُورِ فَضَائِلُ", "فَعُولُنْ مَفَاعِيلُنْ فَعُولُنْ مَفَاعِلُ"],
+                ["/", "/"],
+            ),
+            row("none", "الهزج", ["قال", "قال"], ["/0/0", "/0/0"]),
+            row("bad", "الهزج", ["قَاَ", "قال"], ["/", "/"]),
+        ];
+        let verses = gold(&rows).unwrap();
+        let work = watad_taqti::skeleton::WORK;
+        let x = skeleton(Strip::All, &verses, &p, work).unwrap();
+        let row = |id: &str| x.rows.iter().find(|r| r.id == id).unwrap().outcome.clone();
+        assert_eq!(row("key"), "unique الطويل");
+        assert_eq!(row("wrong"), "unique الطويل");
+        assert_eq!(row("none"), "none");
+        assert!(row("imru").starts_with("several الطويل المديد"));
+        // All marks are stripped, so the bad mark goes too.
+        assert_eq!(row("bad"), "none");
+        assert_eq!(
+            (
+                x.unique,
+                x.unique_right,
+                x.several,
+                x.several_with_label,
+                x.none,
+                x.error
+            ),
+            (2, 1, 1, 1, 2, 0)
+        );
+        assert_eq!((x.verses, x.too_many, x.meters), (5, 0, 12));
+        let kept = skeleton(Strip::Kept, &verses, &p, work).unwrap();
+        assert_eq!(kept.rows[4].outcome, "error Marks");
+        assert_eq!(kept.error, 1);
+        // With no steps to search, every verse that is read is too many.
+        let capped = skeleton(Strip::Kept, &verses, &p, 0).unwrap();
+        assert_eq!((capped.too_many, capped.error, capped.meters), (4, 1, 0));
+        assert_eq!(capped.rows[0].outcome, "too many");
+        // The gold of `wrong` is not a reading of its text, nor is the عجز
+        // gold of `bad`.
+        assert_eq!((x.hemistichs, x.gold_held), (10, 7));
+        assert_eq!((x.readings, x.held), (16, 16));
+        assert_eq!((x.markable, x.unmarked), (122, 122));
     }
 
     #[test]

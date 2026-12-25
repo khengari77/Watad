@@ -12,12 +12,16 @@
 //! [`Policy::DEFAULT`] says which choices are enumerated and where the cap
 //! is; [`Policy::scan`] takes another.
 //!
+//! [`skeleton`] reads a verse whose marks may be missing: the meters that
+//! some beat string its letters allow fits, relative to written constraints.
+//!
 //! [`composed`] writes one reading and one of its matches as a record that
 //! another build can replay, and [`cover`] maps the beats of a foot back to
 //! the words they come from.
 #![forbid(unsafe_code)]
 
 pub mod composed;
+pub mod skeleton;
 
 use core::ops::Range;
 
