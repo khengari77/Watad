@@ -379,11 +379,13 @@ pub struct Cover {
 /// the word is covered by both feet, each with its own letters. A foot opens
 /// with a متحرك, so it ends inside a letter only between a `0` and a `/` of
 /// that letter: in kitaba-v1 only a doubled letter gives those (`K03` `0`,
-/// then its own `/`), and it is in both feet. A letter that gives `/` then
-/// `0` (tanwin, آ, the dagger alif, a lengthened last vowel, a صلة) is always
-/// in one foot. A letter that gives no beat (همزة الوصل dropped, the
-/// assimilated لام) is in the span only when it lies between two letters
-/// that do.
+/// then its own `/`), and it is in both feet when a foot ends after that
+/// `0`, whatever else it gives (a doubled letter with tanwin gives `0` `/`
+/// `0`). A letter that is not doubled and gives `/` then `0` (tanwin, آ, the
+/// dagger alif, a lengthened last vowel, a صلة, a ساكن the lexical table
+/// adds) is always in one foot. A letter that gives no beat (همزة الوصل
+/// dropped, the assimilated لام) is in the span only when it lies between
+/// two letters that do.
 pub fn cover(text: &str, reading: &Reading, beats: Range<usize>) -> Option<Cover> {
     let mut letters = reading
         .steps

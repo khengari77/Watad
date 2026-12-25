@@ -112,24 +112,29 @@ impl Composed {
         })
     }
 
-    /// The text half of verification: the revision is this build's, each
-    /// trace replays, and the verse certificate's beats are the traces'.
+    /// The text half of verification, in the order of certificate-v1 §5:
+    /// the revision is this build's, then both traces replay, then the verse
+    /// certificate's beats are the traces'. Within each of the last two the
+    /// صدر comes first; the rejection is the first failure in that order.
     fn replay(&self) -> Result<(), Rejection> {
         if self.revision != REVISION {
             return Err(Rejection::Revision {
                 found: self.revision,
             });
         }
-        for (half, h, beats) in [
+        let halves = [
             (Half::Sadr, &self.sadr, &self.meter.sadr),
             (Half::Ajuz, &self.ajuz, &self.meter.ajuz),
-        ] {
-            let reading = h.reading(self.revision);
-            if !watad_kitaba::check(&h.text, &reading) {
-                return Err(Rejection::Trace(half));
+        ]
+        .map(|(half, h, beats)| (half, h.reading(self.revision), &h.text, beats));
+        for (half, reading, text, _) in &halves {
+            if !watad_kitaba::check(text, reading) {
+                return Err(Rejection::Trace(*half));
             }
-            if reading.beats() != *beats {
-                return Err(Rejection::Beats(half));
+        }
+        for (half, reading, _, beats) in &halves {
+            if reading.beats() != **beats {
+                return Err(Rejection::Beats(*half));
             }
         }
         Ok(())
