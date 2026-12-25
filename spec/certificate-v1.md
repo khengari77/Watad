@@ -243,16 +243,13 @@ first byte of its first letter to the last byte of its last; it covers a word,
 a run of the text between spaces that holds a letter, counted from 1, when it
 covers one of the word's letters. A run of tatweels alone, which kitaba skips,
 is no word. So where a foot ends inside a word, the word is covered by both
-feet, each with its own letters. Every foot of the built-in catalog opens with
-a متحرك, so a foot ends inside a letter only between a `0` and a `/` that the
-letter gives. In kitaba-v1 only a doubled letter does (`K03` gives `0`, then
-the letter its own `/`), and it is covered by both feet when a foot ends after
-that `0`, whatever else the letter gives (a doubled letter with tanwin gives
-`0` `/` `0`). A letter that is not doubled and gives `/` then `0` (tanwin, آ,
-the dagger alif, a lengthened last vowel, a صلة, a ساكن the lexical table
-adds) is always in one foot. A letter that gives no beat (همزة الوصل dropped,
-the assimilated لام) is in a foot's text only when it lies between two letters
-of the foot. `watad_taqti::cover` computes this and `watad scan-text` prints
+feet, each with its own letters. In general a foot covers every letter one of
+whose beats lies in the foot's beat span, so a letter that gives one beat is
+covered by exactly one foot, and a letter that gives more than one (for example
+a doubled letter, or a tanwin before همزة الوصل) by every foot its beats fall
+in. A letter that gives no beat (for example همزة الوصل dropped, or the
+assimilated لام) is in a foot's text only when it lies between two letters the
+foot covers. `watad_taqti::cover` computes this and `watad scan-text` prints
 it.
 
 ### Example

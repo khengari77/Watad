@@ -159,8 +159,8 @@ names no `Outcome`, so it does not say that a verse is certified.
 `watad_taqti::cover(text, reading, beats)` gives the bytes and the words
 (from 1, between spaces, a run of tatweels alone being no word) of `text` that
 the beats `beats` of `reading` come from. A word split between two feet is
-covered by both, and so is a letter that gives beats to both (a doubled
-letter); certificate-v1 §5 defines it.
+covered by both, and so is a letter whose beats fall in both (for example a
+doubled letter); certificate-v1 §5 defines it.
 
 ## Custom definitions
 

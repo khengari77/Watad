@@ -374,18 +374,15 @@ pub struct Cover {
 /// `None` if the range is empty or past the reading's beats.
 ///
 /// Each beat comes from one step of the trace, and each step from one
-/// letter. The beats cover the letters their steps come from, and a word
-/// when they cover one of its letters. So where a foot ends inside a word,
-/// the word is covered by both feet, each with its own letters. A foot opens
-/// with a متحرك, so it ends inside a letter only between a `0` and a `/` of
-/// that letter: in kitaba-v1 only a doubled letter gives those (`K03` `0`,
-/// then its own `/`), and it is in both feet when a foot ends after that
-/// `0`, whatever else it gives (a doubled letter with tanwin gives `0` `/`
-/// `0`). A letter that is not doubled and gives `/` then `0` (tanwin, آ, the
-/// dagger alif, a lengthened last vowel, a صلة, a ساكن the lexical table
-/// adds) is always in one foot. A letter that gives no beat (همزة الوصل
-/// dropped, the assimilated لام) is in the span only when it lies between
-/// two letters that do.
+/// letter. The beats cover every letter one of whose beats lies in
+/// `beats`, and a word when they cover one of its letters. So where a foot
+/// ends inside a word, the word is covered by both feet, each with its own
+/// letters. A letter that gives one beat is covered by exactly one foot; a
+/// letter that gives more than one (for example a doubled letter, or a
+/// tanwin before همزة الوصل) is covered by every foot its beats fall in. A
+/// letter that gives no beat (for example همزة الوصل dropped, or the
+/// assimilated لام) is in the span only when it lies between two letters
+/// that are covered.
 pub fn cover(text: &str, reading: &Reading, beats: Range<usize>) -> Option<Cover> {
     let mut letters = reading
         .steps
