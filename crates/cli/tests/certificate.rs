@@ -59,27 +59,31 @@ fn an_emitted_certificate_verifies() {
 
 #[test]
 fn every_match_gets_a_record() {
-    // `--circle` without a meter matches every rotation that fits.
+    // Three مستفعلن a half fit الكامل (with الإضمار) and الرجز in the
+    // usage catalog, so the scan has two matches.
     let p = path("many");
-    let out = run(&[
-        "scan",
-        "//0/0/0 //0/0/0 //0/0/0",
-        "//0/0/0 //0/0/0 //0/0/0",
-        "--circle",
-        "--emit-cert",
-        p.to_str().unwrap(),
-    ]);
+    let half = "/0/0//0 /0/0//0 /0/0//0";
+    let out = run(&["scan", half, half, "--emit-cert", p.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let matches = stdout(&out)
+        .lines()
+        .filter(|l| l.contains(" · profile "))
+        .count();
+    assert!(matches >= 2, "{}", stdout(&out));
     let text = std::fs::read_to_string(&p).unwrap();
     let records = text.matches("watad-certificate 1\n").count();
+    assert_eq!(records, matches, "{text}");
     assert!(
-        stdout(&out).contains(&format!("wrote {records} certificate")),
+        stdout(&out).ends_with(&format!(
+            "wrote {matches} certificates to {}\n",
+            p.display()
+        )),
         "{}",
         stdout(&out)
     );
     let out = verify(&p);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert_eq!(stdout(&out).lines().count(), records);
+    assert_eq!(stdout(&out).lines().count(), matches);
     assert!(stdout(&out).lines().all(|l| l.starts_with("pass ")));
 }
 

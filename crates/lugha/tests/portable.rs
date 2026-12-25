@@ -448,7 +448,8 @@ proptest! {
         }
     }
 
-    /// Decoding is total, and what it accepts is canonical.
+    /// Decoding is total, and what it accepts is canonical and holds one or
+    /// more records (spec §2).
     #[test]
     fn decoding_arbitrary_bytes_never_panics(
         bytes in prop::collection::vec(any::<u8>(), 0..256),
@@ -456,6 +457,7 @@ proptest! {
     ) {
         for input in [bytes.clone(), [TAWIL.as_bytes()[..prefix].to_vec(), bytes].concat()] {
             if let Ok(records) = portable::decode(&input) {
+                prop_assert!(!records.is_empty());
                 prop_assert_eq!(portable::encode(&records).into_bytes(), input.clone());
             }
         }

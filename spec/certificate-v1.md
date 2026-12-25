@@ -22,11 +22,16 @@ content hash: 64-bit FNV-1a (offset basis `0xcbf29ce484222325`, prime
 `0x100000001b3`) of the profile's canonical text, written `fnv1a64:` and
 sixteen lowercase hexadecimal digits.
 
-The canonical text covers what replay reads: the lowered kernel
-(`MeterProfile::kernel`), which `MeterProfile::check` runs, and the poem
-requirement groups, which `check_poem` runs. It leaves out the id, so two
-labels with one content share a hash; and the source string, named recipes and
-circle origin, which replay does not read. Lines, in order:
+The canonical text covers what replay and recognition read: the lowered
+kernel (`MeterProfile::kernel`), which `MeterProfile::check` runs, and the poem
+requirement groups, which `check_poem` runs. (The binding and each form's class
+are read by recognition and `check_poem`, not by `check`; they are covered so
+that the hash also serves poem certificates.) It leaves out the id, so two
+labels with one lowered kernel and one set of requirements share a hash; and
+the source string, named recipes and circle origin, which none of these read.
+Two definitions with the same beat language but alternatives or slots in
+another order get different hashes, as they must: a certificate names
+alternatives by position. Lines, in order:
 
 ```text
 watad-profile 1
@@ -56,7 +61,10 @@ to a profile changes its hash unless the edit happens to collide, which for an
 unintended edit is a chance of about 2⁻⁶⁴ (a change to one byte of the
 canonical text always changes it: each step of FNV-1a is a bijection on the
 state); the pins in
-`profile_identity.rs` make any edit to a built-in profile fail a test. It is
+`profile_identity.rs` make any edit to what the canonical text covers in a
+built-in profile fail a test. An edit that leaves it unchanged (the source
+string, the meter name, or a recipe that lowers to the same kernel) moves no
+pin, by design. It is
 not collision-resistant: someone who wants two different profiles with one
 hash can make them. So the hash is no signature and no authentication, and
 nothing sound rests on it. A certificate is accepted only after replay against
@@ -82,8 +90,10 @@ One record is ten lines, in this order:
 
 A step names the alternative taken in its slot and its half-open beat span.
 A line whose value is empty is its key alone: `ajuz` and `ajuz-steps` for a
-single-line form. A file is zero or more records, one after another, with
-nothing between them; an empty file is not a certificate file.
+single-line form. A file is one or more records, one after another, with
+nothing between them; an empty file is not a certificate file. A record may
+appear more than once; each copy is its own claim and is verified and counted
+again, so N passes need not be N distinct verses.
 
 Decoding reads only this form. A second space, a trailing space, `\r`, a
 leading zero, an uppercase hex digit, a blank line or a missing line is an

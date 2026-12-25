@@ -21,6 +21,9 @@ pub const FORMAT: u32 = 1;
 pub const HEADER: &str = "watad-certificate 1";
 
 /// One verse certificate, the profile it names and the input it covers.
+///
+/// The fields are public, so a `Portable` is a claim however it was made:
+/// [`Portable::new`] checks once, but only [`Portable::verify`] says it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Portable {
     pub profile: ProfileId,
@@ -105,6 +108,8 @@ impl Portable {
     /// hash and its certificate replays on its beats under its scope.
     pub fn verify(&self, p: &MeterProfile) -> Result<(), Rejection> {
         let id = p.definition().id;
+        // `check` refuses another id too; this test comes first only so that
+        // the rejection names the id rather than saying the replay failed.
         if self.profile != id {
             return Err(Rejection::Profile {
                 expected: id,

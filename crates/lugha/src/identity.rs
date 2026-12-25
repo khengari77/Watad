@@ -114,8 +114,13 @@ fn rules(s: &mut String, key: &str, rules: &[Rule]) {
     }
 }
 
+/// Codes back to back, one digit each. The canonical text is injective only
+/// because every code is `0` or `1` (`adapter::beat_code`, deletion flags) and
+/// slots and words are non-empty (`slots_valid`); a wider code alphabet needs
+/// a separator here.
 fn digits(s: &mut String, codes: impl Iterator<Item = u8>) {
     for c in codes {
+        debug_assert!(c <= 1, "kernel code {c} is not one digit of 0/1");
         let _ = write!(s, "{c}");
     }
 }
