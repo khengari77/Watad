@@ -81,11 +81,13 @@ are its verse certificate's, and that certificate passes as above
 pass 1 · الطويل · profile 2000:1 · fnv1a64:deacac17fc595e1d · branch 1 · text kitaba 2
 ```
 
-A failing record names the first step that failed, for example `fail 1 · the
-عجز's trace is not what kitaba gives for its text under its choices`. A pass
-adds that the text gives these beats under kitaba's tables of that revision
-and these choices. It does not mean that the verse is certified: the record is
-one reading and one match, and names no result kind. Run `scan-text` for that.
+A failing record names the first failure in certificate-v1 §5's order: the
+revision, both traces (the صدر's first), both halves' beats (the صدر's first),
+then the verse certificate. For example `fail 1 · the عجز's trace is not what
+kitaba gives for its text under its choices`. A pass adds that the text gives
+these beats under kitaba's tables of that revision and these choices. It does
+not mean that the verse is certified: the record is one reading and one match,
+and names no result kind. Run `scan-text` for that.
 
 ## Verse recognition from text
 

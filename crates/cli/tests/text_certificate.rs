@@ -204,6 +204,24 @@ fn tampered_beats_fail() {
 }
 
 #[test]
+fn two_faults_fail_at_the_first_step() {
+    // The عجز's trace no longer replays (step 2) and the صدر's beats are not
+    // its trace's (step 3): the earlier step is named, not the earlier half.
+    let (_, text) = emitted("two-faults");
+    let text = text.replacen("بَيْنَ", "بَيْنَنَ", 1).replacen(
+        "\nsadr //0/0//0/0/0//0/0//0//0\n",
+        "\nsadr //0/0//0/0/0//0/0//0///\n",
+        1,
+    );
+    let p = path("two-faults-tampered");
+    std::fs::write(&p, text).unwrap();
+    fails(
+        &verify(&p),
+        "the عجز's trace is not what kitaba gives for its text under its choices",
+    );
+}
+
+#[test]
 fn a_wrong_revision_fails() {
     let out = tampered("revision", "kitaba 2\n", "kitaba 1\n");
     fails(

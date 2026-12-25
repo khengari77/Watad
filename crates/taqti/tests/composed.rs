@@ -229,6 +229,47 @@ fn beats_that_do_not_follow_from_the_text_fail() {
     );
 }
 
+/// The example with each `from` replaced by its `to` once, decoded.
+fn tampered_all(changes: &[(&str, &str)]) -> Composed {
+    let mut text = tawil_record().encode();
+    for (from, to) in changes {
+        assert!(text.contains(from), "{from}");
+        text = text.replacen(from, to, 1);
+    }
+    match decode(&text).unwrap().remove(0) {
+        Record::Composed(r) => r,
+        Record::Meter(_) => unreachable!(),
+    }
+}
+
+#[test]
+fn a_record_with_two_faults_names_the_first_step() {
+    // §5's steps in order: the revision, both traces, both halves' beats,
+    // the verse certificate; within a step the صدر first.
+    let revision = ("kitaba 2\n", "kitaba 3\n");
+    let sadr_trace = ("sadr-text قِ", "sadr-text قْ");
+    let ajuz_trace = ("بَيْنَ", "بَيْنَنَ");
+    let sadr_beats = (
+        "sadr //0/0//0/0/0//0/0//0//0\n",
+        "sadr //0/0//0/0/0//0/0//0///\n",
+    );
+    let ajuz_beats = ("ajuz //0/0//0/0/0//0///0//0\n", "ajuz\n");
+    let steps = (" 1:12-16 ", " 0:12-16 ");
+    for (changes, rejection) in [
+        (vec![revision, sadr_trace], Rejection::Revision { found: 3 }),
+        (vec![ajuz_trace, sadr_beats], Rejection::Trace(Half::Ajuz)),
+        (vec![sadr_trace, ajuz_trace], Rejection::Trace(Half::Sadr)),
+        (vec![ajuz_beats, sadr_trace], Rejection::Trace(Half::Sadr)),
+        (vec![sadr_beats, ajuz_beats], Rejection::Beats(Half::Sadr)),
+        (vec![ajuz_trace, steps], Rejection::Trace(Half::Ajuz)),
+        (vec![ajuz_beats, steps], Rejection::Beats(Half::Ajuz)),
+    ] {
+        let r = tampered_all(&changes);
+        assert_eq!(r.verify(&tawil()), Err(rejection.clone()), "{changes:?}");
+        assert_eq!(r.verify_builtin().err(), Some(rejection), "{changes:?}");
+    }
+}
+
 #[test]
 fn another_revision_or_profile_fails() {
     for found in [1, 3, 20] {
@@ -499,8 +540,8 @@ fn a_cover_needs_beats_of_the_reading() {
 
 /// The premise of a foot ending inside a letter only at a doubled letter
 /// (`spec/certificate-v1.md` §5): every foot of the built-in catalog opens
-/// with a متحرك, and of the letters that give two beats only a doubled one
-/// gives a `0` before a `/`.
+/// with a متحرك, and of the letters that give more than one beat only a
+/// doubled one gives a `0` before a `/`.
 #[test]
 fn a_foot_opens_with_a_mutaharrik() {
     let mut n = 0;
@@ -521,35 +562,45 @@ fn a_foot_opens_with_a_mutaharrik() {
         }
     }
     assert!(n > 1000, "{n}");
-    // تنوين, آ, the dagger alif, a lengthened last vowel, a صلة and a ساكن
-    // the lexical table adds give `/` then `0`; a doubled letter gives `0`
-    // then `/`.
+    // A letter that is not doubled gives no `0` before a `/`: تنوين, آ, the
+    // dagger alif, a lengthened last vowel, a صلة and a ساكن the lexical
+    // table adds give `/` then `0`. A doubled letter gives `0` then `/`, and
+    // with tanwin `0` `/` `0`.
     use watad_kitaba::Rule;
     let mut seen = Vec::new();
-    for text in [SADR, AJUZ, "آمَنَ بِهِ قَوْمُهُ", "هٰذَا كِتَابٌ", "هَذَا كِتَابُ دَاوُدَ"]
-    {
+    let mut doubled = Vec::new();
+    for text in [
+        SADR,
+        AJUZ,
+        DOUBLED_TANWIN,
+        "آمَنَ بِهِ قَوْمُهُ",
+        "هٰذَا كِتَابٌ",
+        "هَذَا كِتَابُ دَاوُدَ",
+        "عَمْرٌو أُولَئِكَ مِائَةٌ",
+    ] {
         let reading = watad_kitaba::convert(text, &[]).unwrap();
-        let beats: Vec<_> = reading.steps.iter().filter(|s| s.beat.is_some()).collect();
-        for pair in beats.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            if (a.start, a.end) != (b.start, b.end) {
+        let mut steps = reading.steps.iter().peekable();
+        while let Some(first) = steps.next() {
+            let mut letter = vec![first];
+            while let Some(s) = steps.next_if(|s| (s.start, s.end) == (first.start, first.end)) {
+                letter.push(s);
+            }
+            let beats: Vec<_> = letter.iter().filter_map(|s| s.beat).collect();
+            if beats.len() < 2 {
                 continue;
             }
-            let order = (a.beat, b.beat);
-            if a.rule == Rule::Shadda {
-                assert_eq!(order, (Some(Beat::Sakin), Some(Beat::Mutaharrik)));
+            if letter.iter().any(|s| s.rule == Rule::Shadda) {
+                assert_eq!(&beats[..2], [Beat::Sakin, Beat::Mutaharrik], "{letter:?}");
+                assert!(!beats[2..].contains(&Beat::Mutaharrik), "{letter:?}");
+                doubled.push(beats);
             } else {
-                assert_eq!(order, (Some(Beat::Mutaharrik), Some(Beat::Sakin)), "{a:?}");
+                assert_eq!(beats[0], Beat::Mutaharrik, "{letter:?}");
+                assert!(!beats[1..].contains(&Beat::Mutaharrik), "{letter:?}");
+                seen.extend(letter.iter().map(|s| s.rule));
             }
-            seen.push(if a.rule == Rule::Shadda {
-                a.rule
-            } else {
-                b.rule
-            });
         }
     }
     for rule in [
-        Rule::Shadda,
         Rule::Tanwin,
         Rule::Madda,
         Rule::Dagger,
@@ -562,6 +613,34 @@ fn a_foot_opens_with_a_mutaharrik() {
         seen.iter().any(|r| matches!(r, Rule::Lexical(_))),
         "{seen:?}"
     );
+    use Beat::{Mutaharrik as M, Sakin as S};
+    assert!(doubled.contains(&vec![S, M]), "{doubled:?}");
+    assert!(doubled.contains(&vec![S, M, S]), "{doubled:?}");
+}
+
+/// A doubled letter with tanwin, قٌّ, which gives `0` `/` `0`.
+const DOUBLED_TANWIN: &str = "قَالُوا لَحَقٌّ شَاعِرٌ قَالُوا لَهُمْ";
+
+#[test]
+fn a_doubled_letter_with_tanwin_is_in_both_feet() {
+    // مستفعلن three times: the second foot opens with the `/` of قٌّ, whose
+    // `0` before it ends the first and whose tanwin is the second's.
+    let reading = watad_kitaba::convert(DOUBLED_TANWIN, &[]).unwrap();
+    assert_eq!(reading.beats().len(), 21);
+    let feet: Vec<_> = [0..7, 7..14, 14..21]
+        .into_iter()
+        .map(|span| {
+            let c = cover(DOUBLED_TANWIN, &reading, span).unwrap();
+            (&DOUBLED_TANWIN[c.start..c.end], c.first, c.last)
+        })
+        .collect();
+    assert_eq!(
+        feet,
+        [("قَالُوا لَحَقٌّ", 1, 2), ("قٌّ شَاعِرٌ", 2, 3), ("قَالُوا لَهُمْ", 4, 5),]
+    );
+    let qaf = DOUBLED_TANWIN.find("قٌّ").unwrap();
+    let steps: Vec<_> = reading.steps.iter().filter(|s| s.start == qaf).collect();
+    assert_eq!(steps.len(), 3, "{steps:?}");
 }
 
 /// A letter of the spelled verses: none is ا, و, ي, ه, ل or a hamza, so no
@@ -669,8 +748,7 @@ proptest! {
                 for step in steps {
                     let c = cover(&h.text, &reading, step.start..step.end).unwrap();
                     prop_assert!(c.start < c.end && c.first <= c.last);
-                    // A foot starts no earlier than the last letter of the
-                    // foot before.
+                    // Each foot ends later than the foot before.
                     prop_assert!(c.end > end);
                     end = c.end;
                 }

@@ -150,14 +150,17 @@ text and the certificate replays on their beats. `composed::decode` reads a
 file of records of either kind, as `composed::Record`, and `composed::encode`
 writes one. `Composed::verify(profile)` replays each trace with
 `watad_kitaba::check`, requires the verse certificate's beats to be the
-traces', then verifies the verse certificate; `verify_builtin()` takes the
+traces', then verifies the verse certificate, and rejects with the first
+failure in that order (both traces before either half's beats, the صدر
+first); `verify_builtin()` takes the
 profile from this build's catalog. A record is one reading and one match: it
 names no `Outcome`, so it does not say that a verse is certified.
 
-`watad_taqti::cover(text, reading, beats)` gives the bytes and the words (from
-1, between spaces, a run of tatweels alone being no word) of `text` that the beats `beats` of `reading` come from. A
-word split between two feet is covered by both, and so is a letter that gives
-beats to both (a doubled letter); certificate-v1 §5 defines it.
+`watad_taqti::cover(text, reading, beats)` gives the bytes and the words
+(from 1, between spaces, a run of tatweels alone being no word) of `text` that
+the beats `beats` of `reading` come from. A word split between two feet is
+covered by both, and so is a letter that gives beats to both (a doubled
+letter); certificate-v1 §5 defines it.
 
 ## Custom definitions
 
