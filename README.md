@@ -173,10 +173,13 @@ assumed termination, `axiom`, `admit`, `assume`, `assume_new`,
 `automatically_derived` and `internal`. Inside `verus!` it fails on a macro in
 item, impl or trait position, and, as in any macro, on a `mod` without a body.
 
-`verus!` may appear only in the three crates the Verus job verifies. In those
+`verus!` may appear only in the three crates the Verus job verifies, and those
+crates may have no lib or bin target but `src/lib.rs`, the file the job reads.
+`verus_builtin_macros` may be named only in `use verus_builtin_macros::verus;`,
+in any crate, because its other macros wrap code the same way. In the three
 crates a condition could give cargo code that Verus never sees, so `cfg`,
-`cfg_attr` and `verus_keep_ghost` may appear only in these forms, and fail
-anywhere else, also as `cfg!` and in a macro body:
+`cfg_attr`, `cfg_select`, `env`, `option_env` and `verus_keep_ghost` may appear
+only in these forms, and fail anywhere else, also as `cfg!` and in a macro body:
 
 - `cfg(test)` and `cfg_attr(not(test), no_std)`;
 - `cfg(verus_keep_ghost)` on `use vstd::prelude::*;` and on a `struct` or
@@ -203,9 +206,9 @@ prelude; an exec `const` or `static` in `verus!` needs no contract; the
 arguments of a macro in statement or expression position are searched only for
 `verus!`, conditions, `include!`, `path` attributes, `mod x;` and
 `macro_rules!`; a macro call in a Verus-only struct or enum is not expanded,
-so a block it would bring in is not seen; and the three table macros are
-trusted by name. The check job
-also fails on a `.cargo` path or a `.gitattributes` file. None of this stops a
+so a block it would bring in is not seen; a macro whose value depends on how
+the compiler was run, such as `file!`, is not treated as a condition; and the
+three table macros are trusted by name. The check job also fails on a `.cargo` path or a `.gitattributes` file. None of this stops a
 pull request from editing the workflow or gate-scan itself.
 
 ## License

@@ -98,7 +98,7 @@ with `--no-cheating`; project `assume`, `admit`, `external_body` and
 `assume_specification` are rejected. In a separate CI job, `tools/gate-scan`
 rejects those words and the other forms on its `HOLES` list, requires an
 `ensures` or `returns` clause on every exec fn inside `verus!`, and allows
-`cfg`, `cfg_attr` and `verus_keep_ghost` in the verified crates only in the
+the words of its `CONDITIONS` list in the verified crates only in the
 forms the top-level README lists. It reads syntax and does not resolve names,
 so it narrows the ways cargo and Verus could build different code without
 ruling them all out. Allocation
