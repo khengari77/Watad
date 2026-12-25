@@ -7,13 +7,14 @@ use watad_lugha::{
     meter::{MeterProfile, Scope},
     portable::{self, Portable},
 };
+use watad_taqti::composed::{self, Composed, Record};
 
 const HELP: &str = "Watad — explicit beat-level recognition\n\
   watad meters\n\
   watad example METER [FORM] [--circle]\n\
   watad scan SADR AJUZ [--meter METER] [--circle] [--initial] [--context N] [--emit-cert FILE]\n\
   watad verify FILE\n\
-  watad scan-text SADR AJUZ [--meter METER] [--circle] [--initial] [--context N]\n\
+  watad scan-text SADR AJUZ [--meter METER] [--circle] [--initial] [--context N] [--emit-cert FILE]\n\
   watad poem FILE [--meter METER] [--circle]\n\
 METER is a 0–21 circle-order ID or an Arabic meter name. Beats: / or 1 = moving,\n\
 0 = still. Quote arguments containing spaces. A poem has one `[CONTEXT:] SADR |\n\
@@ -24,7 +25,8 @@ The usage catalog is a documented source subset, not a complete classical oracle
 scan-text reads fully vocalized Arabic by spec/orthography/kitaba-v1.md and\n\
 scans every reading its choice sites allow; scan and poem take beats.\n\
 --emit-cert writes each match's certificate with its beats to FILE\n\
-(spec/certificate-v1.md); verify replays such a file against this build.";
+(spec/certificate-v1.md), and for scan-text with the text and its trace;\n\
+verify replays such a file against this build.";
 
 /// State of stdout for one run.
 enum Sink {
@@ -95,16 +97,81 @@ fn parse(s: &str) -> Result<Vec<watad_types::Beat>, String> {
         .map_err(|e| format!("invalid beat {:?} at byte {}", e.character, e.byte))
 }
 
-fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate, out: &mut Out) {
+fn show(p: &MeterProfile, c: &watad_lugha::meter::Certificate, indent: &str, out: &mut Out) {
     let id = p.definition().id;
     out.out(format_args!(
-        "{} · profile {}:{} · branch {} · class {}",
+        "{indent}{} · profile {}:{} · branch {} · class {}",
         p.definition().meter.name_ar(),
         id.family,
         id.revision,
         c.form,
         p.kernel().forms[c.form].class.0
     ));
+}
+
+/// The feet of the match `c` on `beats`, each with its changes and beat
+/// span, and with `text` the words its beats come from (`watad_taqti::cover`).
+fn feet(
+    p: &MeterProfile,
+    scope: Scope,
+    beats: [&[watad_types::Beat]; 2],
+    c: &watad_lugha::meter::Certificate,
+    text: Option<[(&str, &watad_kitaba::Reading); 2]>,
+    indent: &str,
+    out: &mut Out,
+) -> Result<(), String> {
+    let reading = watad_matcher::explain(p, scope, beats[0], beats[1], c)
+        .ok_or("certificate replay failed")?;
+    for (k, (end, feet)) in [("صدر", reading.sadr), ("عجز", reading.ajuz)]
+        .into_iter()
+        .enumerate()
+    {
+        for foot in feet {
+            let changes = if foot.changes.is_empty() {
+                "سالم".into()
+            } else {
+                foot.changes
+                    .iter()
+                    .map(|c| c.name_ar())
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            };
+            let words = match text {
+                None => String::new(),
+                Some(text) => {
+                    let (text, reading) = text[k];
+                    let cover = watad_taqti::cover(text, reading, foot.span.clone())
+                        .ok_or("a foot covers no beat of its reading")?;
+                    let words = if cover.first == cover.last {
+                        format!("word {}", cover.first)
+                    } else {
+                        format!("words {}-{}", cover.first, cover.last)
+                    };
+                    format!(" · {words} · «{}»", &text[cover.start..cover.end])
+                }
+            };
+            out.out(format_args!(
+                "{indent}{end}: {} · {changes} · {}..{}{words}",
+                foot.base.name_ar(),
+                foot.span.start,
+                foot.span.end
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Writes `n` records to `file` and says so; with none, writes nothing.
+fn write(file: &str, text: &str, n: usize, out: &mut Out) -> Result<(), String> {
+    if n == 0 {
+        return Ok(());
+    }
+    std::fs::write(file, text).map_err(|e| format!("{file}: {e}"))?;
+    out.out(format_args!(
+        "wrote {n} certificate{} to {file}",
+        if n == 1 { "" } else { "s" }
+    ));
+    Ok(())
 }
 
 /// What a command found.
@@ -156,6 +223,7 @@ fn scan_text(
     profiles: &[MeterProfile],
     scope: Scope,
     text: [&str; 2],
+    emit: Option<&str>,
     out: &mut Out,
 ) -> Result<Verdict, String> {
     let result = watad_taqti::scan(profiles, scope, text[0], text[1]).map_err(|e| match e {
@@ -212,6 +280,36 @@ fn scan_text(
                 sites(text, reading)
             ));
         }
+        let halves = [c.sadr.beats(), c.ajuz.beats()];
+        for m in &c.matches {
+            let p = &profiles[m.profile];
+            show(p, &m.certificate, "  ", out);
+            let text = [(text[0], &c.sadr), (text[1], &c.ajuz)];
+            feet(
+                p,
+                scope,
+                [&halves[0], &halves[1]],
+                &m.certificate,
+                Some(text),
+                "    ",
+                out,
+            )?;
+        }
+    }
+    if let Some(file) = emit {
+        let mut records = Vec::new();
+        for c in &result.candidates {
+            for m in &c.matches {
+                let p = &profiles[m.profile];
+                let sadr = (text[0], &c.sadr);
+                let ajuz = (text[1], &c.ajuz);
+                records.push(Record::Composed(
+                    Composed::new(p, scope, sadr, ajuz, &m.certificate)
+                        .ok_or("certificate replay failed")?,
+                ));
+            }
+        }
+        write(file, &composed::encode(&records), records.len(), out)?;
     }
     Ok(match result.outcome {
         watad_taqti::Outcome::None => Verdict::Nothing,
@@ -222,19 +320,23 @@ fn scan_text(
 /// Replay every record of a certificate file against this build's catalog.
 fn verify(file: &str, out: &mut Out) -> Result<Verdict, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-    let records = portable::decode(&bytes).map_err(|e| format!("{file}: {e}"))?;
+    let records = composed::decode(&bytes).map_err(|e| format!("{file}: {e}"))?;
     let mut all = true;
     for (k, r) in records.iter().enumerate() {
-        let id = r.profile;
+        let m = r.meter();
+        let text = match r {
+            Record::Meter(_) => String::new(),
+            Record::Composed(c) => format!(" · text kitaba {}", c.revision),
+        };
         match r.verify_builtin() {
             Ok(p) => out.out(format_args!(
-                "pass {} · {} · profile {}:{} · {} · branch {}",
+                "pass {} · {} · profile {}:{} · {} · branch {}{text}",
                 k + 1,
                 p.definition().meter.name_ar(),
-                id.family,
-                id.revision,
-                r.hash,
-                r.form
+                m.profile.family,
+                m.profile.revision,
+                m.hash,
+                m.form
             )),
             Err(e) => {
                 all = false;
@@ -284,8 +386,8 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
                 if option == "--meter" {
                     meter = Some(value.clone());
                 } else if option == "--emit-cert" {
-                    if command != "scan" {
-                        return Err("--emit-cert applies to scan only".into());
+                    if command != "scan" && command != "scan-text" {
+                        return Err("--emit-cert applies to scan and scan-text only".into());
                     }
                     emit = Some(value.clone());
                 } else {
@@ -358,30 +460,10 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
                 watad_matcher::recognize(&profiles, scope, &s, &a).map_err(|e| e.to_string())?;
             for m in &found {
                 let p = &profiles[m.profile];
-                show(p, &m.certificate, out);
-                let reading = watad_matcher::explain(p, scope, &s, &a, &m.certificate)
-                    .ok_or("certificate replay failed")?;
-                for (end, feet) in [("صدر", reading.sadr), ("عجز", reading.ajuz)] {
-                    for foot in feet {
-                        let changes = if foot.changes.is_empty() {
-                            "سالم".into()
-                        } else {
-                            foot.changes
-                                .iter()
-                                .map(|c| c.name_ar())
-                                .collect::<Vec<_>>()
-                                .join(" + ")
-                        };
-                        out.out(format_args!(
-                            "  {end}: {} · {changes} · {}..{}",
-                            foot.base.name_ar(),
-                            foot.span.start,
-                            foot.span.end
-                        ));
-                    }
-                }
+                show(p, &m.certificate, "", out);
+                feet(p, scope, [&s, &a], &m.certificate, None, "  ", out)?;
             }
-            if let (Some(file), false) = (&emit, found.is_empty()) {
+            if let Some(file) = &emit {
                 let mut records = Vec::new();
                 for m in &found {
                     let p = &profiles[m.profile];
@@ -390,13 +472,7 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
                             .ok_or("certificate replay failed")?,
                     );
                 }
-                std::fs::write(file, portable::encode(&records))
-                    .map_err(|e| format!("{file}: {e}"))?;
-                out.out(format_args!(
-                    "wrote {} certificate{} to {file}",
-                    records.len(),
-                    if records.len() == 1 { "" } else { "s" }
-                ));
+                write(file, &portable::encode(&records), records.len(), out)?;
             }
             Ok(Verdict::of(!found.is_empty()))
         }
@@ -404,7 +480,13 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
         "scan-text" if positional.len() == 2 => {
             let profiles = load(circle, meter.as_deref())?;
             let scope = Scope { context, initial };
-            scan_text(&profiles, scope, [&positional[0], &positional[1]], out)
+            scan_text(
+                &profiles,
+                scope,
+                [&positional[0], &positional[1]],
+                emit.as_deref(),
+                out,
+            )
         }
         "poem" if positional.len() == 1 => {
             let profiles = load(circle, meter.as_deref())?;
@@ -443,7 +525,7 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
                     return Err("poem certificate replay failed".into());
                 }
                 for c in &m.certificates {
-                    show(p, c, out);
+                    show(p, c, "", out);
                 }
             }
             Ok(Verdict::of(!found.is_empty()))

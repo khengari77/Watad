@@ -168,13 +168,7 @@ pub fn encode(records: &[Portable]) -> String {
 /// The records of a certificate file. Only the canonical form is accepted:
 /// `encode(&decode(b)?) == b` for every `b` this returns `Ok` on.
 pub fn decode(bytes: &[u8]) -> Result<Vec<Portable>, DecodeError> {
-    if bytes.is_empty() {
-        return Err(DecodeError::Empty);
-    }
-    if bytes.last() != Some(&b'\n') {
-        return Err(DecodeError::Unterminated);
-    }
-    let mut lines = bytes[..bytes.len() - 1].split(|b| *b == b'\n').zip(1..);
+    let mut lines = lines(bytes)?;
     let mut records = Vec::new();
     while let Some(header) = lines.next() {
         records.push(record(header, &mut lines)?);
@@ -182,54 +176,90 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Portable>, DecodeError> {
     Ok(records)
 }
 
-type Line<'a> = (&'a [u8], usize);
+/// A line of a file without its `\n`, and its number, counted from 1.
+pub type Line<'a> = (&'a [u8], usize);
 
-/// The lines of one record after its header.
-struct Reader<'a, 'l, I: Iterator<Item = Line<'a>>> {
+/// The lines of a certificate file, numbered from 1, once the file is known
+/// to be nonempty and to end in `\n`.
+pub fn lines(bytes: &[u8]) -> Result<impl Iterator<Item = Line<'_>>, DecodeError> {
+    let Some((b'\n', body)) = bytes.split_last() else {
+        return Err(if bytes.is_empty() {
+            DecodeError::Empty
+        } else {
+            DecodeError::Unterminated
+        });
+    };
+    Ok(body.split(|b| *b == b'\n').zip(1..))
+}
+
+/// The lines of one record after its header. Another record kind that
+/// embeds a verse certificate (`spec/certificate-v1.md` §5) reads its own
+/// lines with this, so that both kinds keep one canonical form.
+pub struct Reader<'a, 'l, I: Iterator<Item = Line<'a>>> {
     lines: &'l mut I,
     /// The number of the last line read.
     last: usize,
 }
 
-impl<'a, I: Iterator<Item = Line<'a>>> Reader<'a, '_, I> {
+impl<'a, 'l, I: Iterator<Item = Line<'a>>> Reader<'a, 'l, I> {
+    /// A reader of the lines after line `last`.
+    pub fn new(lines: &'l mut I, last: usize) -> Self {
+        Self { lines, last }
+    }
+
+    /// The next line; `expected` names it in the error when it is missing.
+    pub fn next(&mut self, expected: &'static str) -> Result<Line<'a>, DecodeError> {
+        let line = self
+            .lines
+            .next()
+            .ok_or(malformed(self.last + 1, expected))?;
+        self.last = line.1;
+        Ok(line)
+    }
+
     /// The next line's value under `key`, parsed; `expected` names the line
     /// in the error when it is missing, has another key or does not parse.
-    fn take<T>(
+    pub fn take<T>(
         &mut self,
         key: &str,
         expected: &'static str,
         parse: impl FnOnce(&[u8]) -> Option<T>,
     ) -> Result<T, DecodeError> {
-        let (text, at) = self
-            .lines
-            .next()
-            .ok_or(malformed(self.last + 1, expected))?;
-        self.last = at;
+        let (text, at) = self.next(expected)?;
         field(text, key)
             .and_then(parse)
             .ok_or(malformed(at, expected))
     }
 }
 
-fn record<'a>(
-    (header, at): Line<'a>,
+/// Checks that `(text, at)` is the header `KEY 1` of a record kind: `key`,
+/// one space and [`FORMAT`]. Another version in canonical digits is a
+/// [`DecodeError::Version`]; anything else is malformed, with `expected`.
+pub fn header((text, at): Line<'_>, key: &str, expected: &'static str) -> Result<(), DecodeError> {
+    let version = field(text, key).ok_or(malformed(at, expected))?;
+    if number::<u32>(version) == Some(FORMAT) {
+        return Ok(());
+    }
+    Err(
+        if !version.is_empty() && version.iter().all(u8::is_ascii_digit) {
+            DecodeError::Version {
+                line: at,
+                version: String::from_utf8_lossy(version).into_owned(),
+            }
+        } else {
+            malformed(at, expected)
+        },
+    )
+}
+
+/// One verse certificate: `header` is its first line, and the other nine
+/// are read from `lines`.
+pub fn record<'a>(
+    header: Line<'a>,
     lines: &mut impl Iterator<Item = Line<'a>>,
 ) -> Result<Portable, DecodeError> {
-    let version =
-        field(header, "watad-certificate").ok_or(malformed(at, "`watad-certificate 1`"))?;
-    if number::<u32>(version) != Some(FORMAT) {
-        return Err(
-            if !version.is_empty() && version.iter().all(u8::is_ascii_digit) {
-                DecodeError::Version {
-                    line: at,
-                    version: String::from_utf8_lossy(version).into_owned(),
-                }
-            } else {
-                malformed(at, "`watad-certificate 1`")
-            },
-        );
-    }
-    let mut r = Reader { lines, last: at };
+    self::header(header, "watad-certificate", "`watad-certificate 1`")?;
+    let mut r = Reader::new(lines, header.1);
     let profile = r.take("profile", "`profile FAMILY:REVISION`", |v| {
         let (family, revision) = split(v, b':')?;
         Some(ProfileId {
@@ -269,12 +299,13 @@ fn record<'a>(
     })
 }
 
-fn malformed(line: usize, expected: &'static str) -> DecodeError {
+/// A [`DecodeError::Malformed`] at `line`.
+pub fn malformed(line: usize, expected: &'static str) -> DecodeError {
     DecodeError::Malformed { line, expected }
 }
 
-/// `key` alone, or `key`, one space and a nonempty value.
-fn line(s: &mut String, key: &str, value: &str) {
+/// Writes a line: `key` alone, or `key`, one space and a nonempty value.
+pub fn line(s: &mut String, key: &str, value: &str) {
     s.push_str(key);
     if !value.is_empty() {
         s.push(' ');
@@ -283,8 +314,8 @@ fn line(s: &mut String, key: &str, value: &str) {
     s.push('\n');
 }
 
-/// The value of a line written by [`line`]: empty for `key` alone.
-fn field<'a>(text: &'a [u8], key: &str) -> Option<&'a [u8]> {
+/// The value of a line written by [`fn@line`]: empty for `key` alone.
+pub fn field<'a>(text: &'a [u8], key: &str) -> Option<&'a [u8]> {
     let rest = text.strip_prefix(key.as_bytes())?;
     match rest.split_first() {
         None => Some(rest),
@@ -293,13 +324,14 @@ fn field<'a>(text: &'a [u8], key: &str) -> Option<&'a [u8]> {
     }
 }
 
-fn split(text: &[u8], at: u8) -> Option<(&[u8], &[u8])> {
+/// The parts of `text` before and after its first `at`.
+pub fn split(text: &[u8], at: u8) -> Option<(&[u8], &[u8])> {
     let i = text.iter().position(|b| *b == at)?;
     Some((&text[..i], &text[i + 1..]))
 }
 
 /// A decimal number with no sign and no leading zero, in range for `T`.
-fn number<T: TryFrom<u64>>(text: &[u8]) -> Option<T> {
+pub fn number<T: TryFrom<u64>>(text: &[u8]) -> Option<T> {
     let canonical = match text {
         [] => false,
         [b'0'] => true,

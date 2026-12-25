@@ -699,6 +699,17 @@ claim above, `legal(P, scope, sadr, ajuz, C)` for the verifier's own `P`, and
 no more: not that recognition would find no other profile, and not that the
 stored beats or scope are true of any text.
 
+A composed record (certificate-v1 §5) adds a text and kitaba's trace of it.
+Its verification runs kitaba again on the text with the stated choices and
+requires the stated trace and the verse certificate's beats, then replays the
+verse certificate as above. The first half is ordinary Rust (§13): a pass adds
+"this text gives these beats under kitaba's tables, revision N, and these
+choices" as a tested claim, not a proved one. A record is one reading and one
+match. That a verse is certified, one meter across every reading the choice
+sites allow, is `watad_taqti::scan`'s claim over the enumeration and over
+recognition of a stated profile selection; a file carries neither, so a
+composed record does not claim it.
+
 The verse derivation relation is
 
 ```math
@@ -1087,12 +1098,15 @@ The following are outside the machine-checked proof boundary:
   signatures in ordinary Rust;
 - high-level adapter assembly and CLI display;
 - caller-supplied claims about tasri, ridf or rhyme evidence;
-- the certificate file format, its decoder and the profile content hash
-  (`watad_lugha::identity` and `portable`, tested and not proved). The hash is
-  64-bit FNV-1a, a checksum that detects edits but is not collision-resistant
-  and authenticates nothing;
+- the certificate file format, its decoders and the profile content hash
+  (`watad_lugha::identity` and `portable`, and `watad_taqti::composed` for
+  composed records, tested and not proved). The hash is 64-bit FNV-1a, a
+  checksum that detects edits but is not collision-resistant and authenticates
+  nothing;
 - Arabic orthography conversion and reading ambiguity (`watad-kitaba` and
-  the enumerator `watad-taqti`, which are tested and not proved);
+  the enumerator `watad-taqti`, which are tested and not proved), so also the
+  text half of a composed record and the map from feet to words
+  (`watad_taqti::cover`);
 - performance limits of exact search on long, ambiguous or unsatisfiable inputs;
 - hosted CI execution.
 
@@ -1138,6 +1152,9 @@ historical oracle.
   profile content hash and the certificate file format, outside the proof
   boundary; [`../spec/certificate-v1.md`](../spec/certificate-v1.md) defines
   both.
+- [`../crates/taqti/src/composed.rs`](../crates/taqti/src/composed.rs):
+  composed records (text, trace and verse certificate), outside the proof
+  boundary; certificate-v1 §5 defines them.
 - [`../crates/lugha/tests/compact_profiles.rs`](../crates/lugha/tests/compact_profiles.rs):
   compact/reference agreement, revision rejection and forbidden replay.
 - [`../crates/lugha/tests/baseline_fingerprint.rs`](../crates/lugha/tests/baseline_fingerprint.rs):

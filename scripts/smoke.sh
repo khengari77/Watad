@@ -28,6 +28,8 @@ cert=$(mktemp)
 trap 'rm -f "$poem" "$cert"' EXIT
 run cargo run -q --locked -p watad-cli -- scan '//0/0 //0/0/0 //0/0 //0//0' '//0/0 //0/0/0 //0/ //0//0' --emit-cert "$cert"
 run cargo run -q --locked -p watad-cli -- verify "$cert"
+run cargo run -q --locked -p watad-cli -- scan-text 'قِفَا نَبْكِ مِنْ ذِكْرَى حَبِيبٍ وَمَنْزِلِ' 'بِسِقْطِ اللِّوَى بَيْنَ الدَّخُولِ فَحَوْمَلِ' --emit-cert "$cert"
+run cargo run -q --locked -p watad-cli -- verify "$cert"
 printf '%s\n' \
   '//0/0/0 //0/0/0 | //0/0/0 //0/0/0' \
   '//0/0/0 //0/0/0 | //0/0/0 //0/0/0' > "$poem"

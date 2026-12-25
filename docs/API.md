@@ -10,6 +10,8 @@ dependencies. These examples do not assume publication on crates.io.
 | Parse beats | `watad_matcher::parse` |
 | Vocalized text to beats | `watad_kitaba::convert`, `watad_kitaba::check` |
 | Every reading of a verse, scanned | `watad_taqti::scan`, `watad_taqti::check` |
+| A foot's words | `watad_taqti::cover` |
+| Certificate files | `watad_lugha::portable`, `watad_taqti::composed` |
 | Enumerate meters | `watad_lugha::catalog::meters` |
 | Usage profile | `watad_lugha::catalog::hashimi` |
 | Unchanged circle profile | `watad_lugha::catalog::circle` |
@@ -139,6 +141,23 @@ anything else, including another format version. A decoded record is a claim:
 `verify(profile)` accepts it only if the id and the content hash are the
 profile's and `profile.check` replays it, and `verify_builtin()` does the same
 against this build's catalog. A `Rejection` says which step failed.
+
+`watad_taqti::composed` writes a reading of a verse given as text together
+with a certificate of its beats ([certificate-v1](../spec/certificate-v1.md)
+§5). `Composed::new(profile, scope, (sadr, reading), (ajuz, reading),
+certificate)` makes a record only if each reading is what kitaba gives for its
+text and the certificate replays on their beats. `composed::decode` reads a
+file of records of either kind, as `composed::Record`, and `composed::encode`
+writes one. `Composed::verify(profile)` replays each trace with
+`watad_kitaba::check`, requires the verse certificate's beats to be the
+traces', then verifies the verse certificate; `verify_builtin()` takes the
+profile from this build's catalog. A record is one reading and one match: it
+names no `Outcome`, so it does not say that a verse is certified.
+
+`watad_taqti::cover(text, reading, beats)` gives the bytes and the words (from
+1, between spaces) of `text` that the beats `beats` of `reading` come from. A
+word split between two feet is covered by both, and so is a letter that gives
+beats to both (a doubled letter); certificate-v1 §5 defines it.
 
 ## Custom definitions
 

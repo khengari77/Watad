@@ -432,6 +432,7 @@ name = "watad-taqti"
 version = "0.0.0"
 dependencies = [
  "proptest",
+ "thiserror",
  "watad-daira",
  "watad-kitaba",
  "watad-lugha",
