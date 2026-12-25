@@ -169,6 +169,58 @@ not establish it.
 Text kitaba refuses is an error, printed on stderr with the hemistich, the
 fault and its bytes: `عجز: Unsupported at bytes 0..12 «لَكُنْ»`.
 
+## Text with missing marks
+
+```text
+watad scan-text SADR AJUZ --skeleton [--meter METER] [--circle] [--initial] [--context N]
+```
+
+```sh
+watad scan-text --skeleton 'طويل له دون البحور فضائل' 'فعولن مفاعيلن فعولن مفاعل'
+```
+
+Each hemistich may lack any of its marks. The written marks are taken as
+right; a missing one may be any mark kitaba reads but the dagger alif. Each
+hemistich is read as the set of beat strings its vocalizations may give,
+under the constraints U1–U8 of
+[kitaba-v1, Missing marks](../spec/orthography/kitaba-v1.md#missing-marks),
+and the sets are intersected with the selected profiles. A profile survives if
+a string of the صدر's set and one of the عجز's fit one of its branches
+together. No beat is edited to make a meter fit, and no beats are printed:
+the sets hold many strings that are no reading.
+
+The first line is the result:
+
+- `unique METER`: only this meter's profiles survive. Every reading the
+  constraints allow that fits a selected profile fits this meter. This is a
+  claim relative to the constraints and the rule tables, not a reading of the
+  verse;
+- `several METER METER …`: these meters survive, in profile order;
+- `none`: no profile survives, so no reading the constraints allow fits;
+- `too many: the search took more than N steps`: the search through the
+  profiles ran past its bound (`watad_taqti::skeleton::WORK`, 2^20 steps of
+  the automaton). Nothing is listed. The built-in catalogs are far below the
+  bound, so this does not happen with them.
+
+Then, for each hemistich, how many of its letters that can take a mark (all
+but ا, ٱ, ى and آ) carry none; each surviving profile; and a line that says what the
+result is relative to. The survivors replay before anything is printed: each
+has a string of each set that its certificate checks against. That no other
+profile survives is the search's claim, not replayed.
+
+```text
+unique الطويل
+  صدر: no mark on 18 of 18 letters that take one
+  عجز: no mark on 20 of 20 letters that take one
+  الطويل · profile 2000:1
+relative to the constraints U1-U8 of kitaba-v1; not a reading
+```
+
+`--emit-cert` does not apply: the mode finds no reading to certify, so it is
+an argument error. Text the mode refuses (a character outside the alphabet, a
+written mark kitaba never reads on its letter, or a word refused by its
+letters that fits no entry of lexicon-v1) is an error on stderr, as above.
+
 ## Poem recognition
 
 ```text
@@ -198,10 +250,10 @@ these facts. Beat input does not establish rhyme letters or تصريع.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Successful match/check or informational command; for `scan-text`, certified or ambiguous; for `verify`, every record of either kind passes |
-| `1` | No match in the selected profiles (`scan-text`: no reading fits; `verify`: a record fails) |
+| `0` | Successful match/check or informational command; for `scan-text`, certified or ambiguous (`--skeleton`: unique or several); for `verify`, every record of either kind passes |
+| `1` | No match in the selected profiles (`scan-text`: no reading fits, or with `--skeleton` no profile survives; `verify`: a record fails) |
 | `2` | Argument, beat-syntax, text, file, profile or output write error; for `verify`, a file that is not format 1 (of either record kind) |
-| `3` | `scan-text` only: too many readings to scan |
+| `3` | `scan-text` only: too many readings to scan, or with `--skeleton` a search past its bound |
 
 A closed stdout reader (`watad meters | head -3`) ends output only: the run
 still finishes its computation and keeps the verdict code above. Any other write

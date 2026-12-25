@@ -1107,6 +1107,17 @@ The following are outside the machine-checked proof boundary:
   the enumerator `watad-taqti`, which are tested and not proved), so also the
   text half of a composed record and the map from feet to words
   (`watad_taqti::cover`);
+- the skeleton mode for text with missing marks (`watad_kitaba::skeleton`
+  and `watad_taqti::skeleton`, kitaba-v1 "Missing marks"). Its claim is that
+  the set of beat strings it builds holds every reading `convert` gives of a
+  vocalization the constraints U1–U4 allow; that is tested (exhaustively on
+  small texts and on the seed), not proved, and it says nothing about how
+  the verse is read. The search through the profiles is ordinary Rust; a
+  surviving profile is replayed (its witness strings are in the sets, and
+  its certificate checks by the proved `check`), but that no other profile
+  survives is the search's claim. How often a single meter survives, and
+  whether it is the right one, is measured on the seed (`tools/eval`), not
+  claimed;
 - performance limits of exact search on long, ambiguous or unsatisfiable inputs;
 - hosted CI execution.
 
@@ -1155,6 +1166,11 @@ historical oracle.
 - [`../crates/taqti/src/composed.rs`](../crates/taqti/src/composed.rs):
   composed records (text, trace and verse certificate), outside the proof
   boundary; certificate-v1 §5 defines them.
+- [`../crates/kitaba/src/skeleton.rs`](../crates/kitaba/src/skeleton.rs) and
+  [`../crates/taqti/src/skeleton.rs`](../crates/taqti/src/skeleton.rs): the
+  skeleton set of a hemistich with missing marks and its intersection with
+  the profiles, outside the proof boundary; kitaba-v1 "Missing marks"
+  defines them.
 - [`../crates/lugha/tests/compact_profiles.rs`](../crates/lugha/tests/compact_profiles.rs):
   compact/reference agreement, revision rejection and forbidden replay.
 - [`../crates/lugha/tests/baseline_fingerprint.rs`](../crates/lugha/tests/baseline_fingerprint.rs):

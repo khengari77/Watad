@@ -15,6 +15,7 @@ const HELP: &str = "Watad — explicit beat-level recognition\n\
   watad scan SADR AJUZ [--meter METER] [--circle] [--initial] [--context N] [--emit-cert FILE]\n\
   watad verify FILE\n\
   watad scan-text SADR AJUZ [--meter METER] [--circle] [--initial] [--context N] [--emit-cert FILE]\n\
+  watad scan-text SADR AJUZ --skeleton [--meter METER] [--circle] [--initial] [--context N]\n\
   watad poem FILE [--meter METER] [--circle]\n\
 METER is a 0–21 circle-order ID or an Arabic meter name. Beats: / or 1 = moving,\n\
 0 = still. Quote arguments containing spaces. A poem has one `[CONTEXT:] SADR |\n\
@@ -24,6 +25,9 @@ is ordinary, 1 tasri (first verse only), 2 supplied ridf evidence for Basit, 3 b
 The usage catalog is a documented source subset, not a complete classical oracle.\n\
 scan-text reads fully vocalized Arabic by spec/orthography/kitaba-v1.md and\n\
 scans every reading its choice sites allow; scan and poem take beats.\n\
+scan-text --skeleton takes text with missing marks and lists the meters that\n\
+some beat string its letters allow fits (kitaba-v1, Missing marks): a claim\n\
+relative to those constraints, not a reading.\n\
 --emit-cert writes each match's certificate with its beats to FILE\n\
 (spec/certificate-v1.md), and for scan-text with the text and its trace;\n\
 verify replays such a file against this build.";
@@ -226,22 +230,8 @@ fn scan_text(
     emit: Option<&str>,
     out: &mut Out,
 ) -> Result<Verdict, String> {
-    let result = watad_taqti::scan(profiles, scope, text[0], text[1]).map_err(|e| match e {
-        watad_taqti::Error::Text { half, error } => format!(
-            "{}: {:?} at bytes {}..{} «{}»",
-            half.name_ar(),
-            error.fault,
-            error.start,
-            error.end,
-            match half {
-                watad_taqti::Half::Sadr => text[0],
-                watad_taqti::Half::Ajuz => text[1],
-            }
-            .get(error.start..error.end)
-            .unwrap_or("")
-        ),
-        watad_taqti::Error::Profile(e) => e.to_string(),
-    })?;
+    let result =
+        watad_taqti::scan(profiles, scope, text[0], text[1]).map_err(|e| refused(e, text))?;
     if !watad_taqti::check(profiles, scope, text[0], text[1], &result) {
         return Err("reading replay failed".into());
     }
@@ -317,6 +307,85 @@ fn scan_text(
     })
 }
 
+/// The meters a verse with missing marks may fit, by the constraints of
+/// kitaba-v1's Missing marks section. No beats are printed: no string of the
+/// sets is the verse's reading.
+fn skeleton(
+    profiles: &[MeterProfile],
+    scope: Scope,
+    text: [&str; 2],
+    out: &mut Out,
+) -> Result<Verdict, String> {
+    use watad_taqti::skeleton::{self as sk, Outcome};
+    let result = sk::scan(profiles, scope, text[0], text[1]).map_err(|e| refused(e, text))?;
+    if !sk::check(profiles, scope, text[0], text[1], &result) {
+        return Err("skeleton replay failed".into());
+    }
+    let names = |meters: &[watad_daira::MeterName]| {
+        meters
+            .iter()
+            .map(|m| m.name_ar())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    match &result.outcome {
+        Outcome::TooMany { cap } => {
+            out.out(format_args!(
+                "too many: the search took more than {cap} steps"
+            ));
+            return Ok(Verdict::TooMany);
+        }
+        Outcome::Unique(m) => out.out(format_args!("unique {}", m.name_ar())),
+        Outcome::Several(ms) => out.out(format_args!("several {}", names(ms))),
+        Outcome::None => out.out(format_args!("none")),
+    }
+    for (half, markable, unmarked) in [
+        ("صدر", result.markable[0], result.unmarked[0]),
+        ("عجز", result.markable[1], result.unmarked[1]),
+    ] {
+        out.out(format_args!(
+            "  {half}: no mark on {unmarked} of {markable} letters that take one"
+        ));
+    }
+    for s in &result.survivors {
+        let p = &profiles[s.profile];
+        let id = p.definition().id;
+        out.out(format_args!(
+            "  {} · profile {}:{}",
+            p.definition().meter.name_ar(),
+            id.family,
+            id.revision
+        ));
+    }
+    out.out(format_args!(
+        "relative to the constraints U1-U8 of kitaba-v1; not a reading"
+    ));
+    Ok(match result.outcome {
+        Outcome::None => Verdict::Nothing,
+        _ => Verdict::Found,
+    })
+}
+
+/// A hemistich's text error, as `صدر: Unknown at bytes 2..3 «x»`.
+fn refused(e: watad_taqti::Error, text: [&str; 2]) -> String {
+    match e {
+        watad_taqti::Error::Text { half, error } => format!(
+            "{}: {:?} at bytes {}..{} «{}»",
+            half.name_ar(),
+            error.fault,
+            error.start,
+            error.end,
+            match half {
+                watad_taqti::Half::Sadr => text[0],
+                watad_taqti::Half::Ajuz => text[1],
+            }
+            .get(error.start..error.end)
+            .unwrap_or("")
+        ),
+        watad_taqti::Error::Profile(e) => e.to_string(),
+    }
+}
+
 /// Replay every record of a certificate file against this build's catalog.
 fn verify(file: &str, out: &mut Out) -> Result<Verdict, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
@@ -363,6 +432,7 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
     let mut context = 0;
     let mut meter = None;
     let mut emit = None;
+    let mut bare = false;
     let mut optioned = false;
     let mut positional = Vec::new();
     let mut i = 0;
@@ -375,6 +445,12 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
             "--initial" => {
                 initial = true;
                 optioned = true;
+            }
+            "--skeleton" => {
+                if command != "scan-text" {
+                    return Err("--skeleton applies to scan-text only".into());
+                }
+                bare = true;
             }
             "--meter" | "--context" | "--emit-cert" => {
                 optioned = true;
@@ -477,6 +553,14 @@ fn run(out: &mut Out) -> Result<Verdict, String> {
             Ok(Verdict::of(!found.is_empty()))
         }
         "verify" if positional.len() == 1 && !optioned => verify(&positional[0], out),
+        "scan-text" if positional.len() == 2 && bare => {
+            if emit.is_some() {
+                return Err("--emit-cert does not apply to --skeleton: no reading is found".into());
+            }
+            let profiles = load(circle, meter.as_deref())?;
+            let scope = Scope { context, initial };
+            skeleton(&profiles, scope, [&positional[0], &positional[1]], out)
+        }
         "scan-text" if positional.len() == 2 => {
             let profiles = load(circle, meter.as_deref())?;
             let scope = Scope { context, initial };

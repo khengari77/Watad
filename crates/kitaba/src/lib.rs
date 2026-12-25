@@ -13,10 +13,14 @@
 //!
 //! The input must be vocalized as the spec's Input section says. Text that
 //! leaves out marks is outside that contract: some of it is an error, and
-//! some is read wrongly. The spec's Limits section lists what the table does
-//! not cover.
+//! some is read wrongly. [`skeleton()`] takes such text in a separate mode:
+//! the set of beat strings its vocalizations may give, not a reading. The
+//! spec's Limits section lists what the table does not cover.
 #![forbid(unsafe_code)]
 
+pub mod skeleton;
+
+pub use skeleton::{Skeleton, skeleton};
 use watad_types::Beat;
 
 /// A rule of the table. [`Rule::id`] is its stable name in the spec.
@@ -660,36 +664,42 @@ pub const ODD: [&str; 11] = [
 /// match.
 fn refuse(letters: &[Letter]) -> Result<(), Error> {
     for word in letters.chunk_by(|a, b| a.word == b.word) {
-        if word.iter().any(|l| l.lexical != Lexical::No) {
-            continue;
-        }
-        let dagger = word.iter().any(|l| l.dagger);
-        let bases: String = word
-            .iter()
-            .map(|l| if l.base == WASLA { 'ا' } else { l.base })
-            .collect();
-        let refused = |rest: &str| ODD.contains(&rest) || (SHORT.contains(&rest) && !dagger);
-        let mut rest = bases.as_str();
-        // Behind لِ the article loses its ا: لِلرَّحْمَنِ.
-        let mut lam = false;
-        loop {
-            if refused(rest) || (lam && refused(&format!("ا{rest}"))) {
-                return Err(Error {
-                    fault: Fault::Unsupported,
-                    start: word[0].start,
-                    end: word[word.len() - 1].end,
-                });
-            }
-            match rest.chars().next() {
-                Some(c) if clitic(c) => {
-                    rest = &rest[c.len_utf8()..];
-                    lam = c == 'ل';
-                }
-                _ => break,
-            }
+        if word.iter().all(|l| l.lexical == Lexical::No) && refused(word) {
+            return Err(Error {
+                fault: Fault::Unsupported,
+                start: word[0].start,
+                end: word[word.len() - 1].end,
+            });
         }
     }
     Ok(())
+}
+
+/// True if the letters of `word`, by themselves or behind one or more of
+/// أ و ف ب ك ل, are a word of [`ODD`], or of [`SHORT`] with no dagger alif
+/// written in `word`. The marks are not read.
+fn refused(word: &[Letter]) -> bool {
+    let dagger = word.iter().any(|l| l.dagger);
+    let bases: String = word
+        .iter()
+        .map(|l| if l.base == WASLA { 'ا' } else { l.base })
+        .collect();
+    let refused = |rest: &str| ODD.contains(&rest) || (SHORT.contains(&rest) && !dagger);
+    let mut rest = bases.as_str();
+    // Behind لِ the article loses its ا: لِلرَّحْمَنِ.
+    let mut lam = false;
+    loop {
+        if refused(rest) || (lam && refused(&format!("ا{rest}"))) {
+            return true;
+        }
+        match rest.chars().next() {
+            Some(c) if clitic(c) => {
+                rest = &rest[c.len_utf8()..];
+                lam = c == 'ل';
+            }
+            _ => return false,
+        }
+    }
 }
 
 /// Two ساكن letters meet only where a doubled letter follows a long vowel of

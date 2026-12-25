@@ -299,5 +299,391 @@
       "naive": "none"
     }
   ],
-  "disagreements": []
+  "disagreements": [],
+  "skeleton": [
+    {
+      "strip": "kept",
+      "verses": 27,
+      "markable": 839,
+      "unmarked": 59,
+      "readings": 100,
+      "held": 100,
+      "hemistichs": 54,
+      "gold_held": 54,
+      "unique": 17,
+      "unique_right": 17,
+      "several": 10,
+      "several_with_label": 10,
+      "none": 0,
+      "error": 0,
+      "too_many": 0,
+      "meters": 42,
+      "rows": [
+        {
+          "id": "tawil-key",
+          "outcome": "unique الطويل"
+        },
+        {
+          "id": "tawil-imru",
+          "outcome": "unique الطويل"
+        },
+        {
+          "id": "tawil-tarafa",
+          "outcome": "unique الطويل"
+        },
+        {
+          "id": "madid-key",
+          "outcome": "unique المديد"
+        },
+        {
+          "id": "madid-muhalhil",
+          "outcome": "unique المديد"
+        },
+        {
+          "id": "basit-key",
+          "outcome": "unique البسيط"
+        },
+        {
+          "id": "basit-mutanabbi",
+          "outcome": "unique البسيط"
+        },
+        {
+          "id": "wafir-key",
+          "outcome": "unique الوافر"
+        },
+        {
+          "id": "wafir-amr",
+          "outcome": "several الوافر الخفيف"
+        },
+        {
+          "id": "kamil-key",
+          "outcome": "unique الكامل"
+        },
+        {
+          "id": "kamil-antara",
+          "outcome": "unique الكامل"
+        },
+        {
+          "id": "hazaj-key",
+          "outcome": "several الوافر الهزج"
+        },
+        {
+          "id": "hazaj-find",
+          "outcome": "several الوافر الهزج"
+        },
+        {
+          "id": "rajaz-key",
+          "outcome": "several الكامل الرجز"
+        },
+        {
+          "id": "rajaz-alfiyya",
+          "outcome": "unique الرجز"
+        },
+        {
+          "id": "rajaz-atahiya",
+          "outcome": "unique الرجز"
+        },
+        {
+          "id": "ramal-wardi",
+          "outcome": "unique الرمل"
+        },
+        {
+          "id": "sari-key",
+          "outcome": "several الكامل الرجز السريع"
+        },
+        {
+          "id": "munsarih-key",
+          "outcome": "unique المنسرح"
+        },
+        {
+          "id": "khafif-key",
+          "outcome": "unique الخفيف"
+        },
+        {
+          "id": "khafif-maarri",
+          "outcome": "unique الخفيف"
+        },
+        {
+          "id": "mudari-key",
+          "outcome": "several المضارع المتدارك"
+        },
+        {
+          "id": "muqtadab-key",
+          "outcome": "several الرمل الخفيف المقتضب المتدارك"
+        },
+        {
+          "id": "muqtadab-nuwas",
+          "outcome": "several الرمل الخفيف المقتضب المتدارك"
+        },
+        {
+          "id": "mujtathth-key",
+          "outcome": "several المجتث المتدارك"
+        },
+        {
+          "id": "mutaqarib-key",
+          "outcome": "several الطويل المتقارب"
+        },
+        {
+          "id": "mutadarak-key",
+          "outcome": "unique المتدارك"
+        }
+      ]
+    },
+    {
+      "strip": "endings",
+      "verses": 27,
+      "markable": 839,
+      "unmarked": 376,
+      "readings": 100,
+      "held": 100,
+      "hemistichs": 54,
+      "gold_held": 54,
+      "unique": 7,
+      "unique_right": 7,
+      "several": 20,
+      "several_with_label": 20,
+      "none": 0,
+      "error": 0,
+      "too_many": 0,
+      "meters": 132,
+      "rows": [
+        {
+          "id": "tawil-key",
+          "outcome": "unique الطويل"
+        },
+        {
+          "id": "tawil-imru",
+          "outcome": "several الطويل البسيط الكامل الخفيف"
+        },
+        {
+          "id": "tawil-tarafa",
+          "outcome": "unique الطويل"
+        },
+        {
+          "id": "madid-key",
+          "outcome": "several المديد الوافر الخفيف المتقارب"
+        },
+        {
+          "id": "madid-muhalhil",
+          "outcome": "several الطويل المديد البسيط الكامل الرجز الرمل المنسرح الخفيف المتقارب"
+        },
+        {
+          "id": "basit-key",
+          "outcome": "unique البسيط"
+        },
+        {
+          "id": "basit-mutanabbi",
+          "outcome": "unique البسيط"
+        },
+        {
+          "id": "wafir-key",
+          "outcome": "several الطويل البسيط الوافر"
+        },
+        {
+          "id": "wafir-amr",
+          "outcome": "several الطويل البسيط الوافر الكامل الرجز المنسرح الخفيف المتدارك"
+        },
+        {
+          "id": "kamil-key",
+          "outcome": "unique الكامل"
+        },
+        {
+          "id": "kamil-antara",
+          "outcome": "unique الكامل"
+        },
+        {
+          "id": "hazaj-key",
+          "outcome": "several البسيط الوافر الكامل الهزج الرجز السريع المتقارب المتدارك"
+        },
+        {
+          "id": "hazaj-find",
+          "outcome": "several المديد البسيط الوافر الكامل الهزج الرجز الرمل السريع المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "rajaz-key",
+          "outcome": "several الطويل البسيط الكامل الرجز"
+        },
+        {
+          "id": "rajaz-alfiyya",
+          "outcome": "several الطويل الكامل الرجز المنسرح الخفيف"
+        },
+        {
+          "id": "rajaz-atahiya",
+          "outcome": "several الطويل المديد البسيط الكامل الرجز الرمل الخفيف المتدارك"
+        },
+        {
+          "id": "ramal-wardi",
+          "outcome": "several الطويل البسيط الكامل الرجز الرمل المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "sari-key",
+          "outcome": "several الطويل البسيط الكامل الرجز السريع المنسرح"
+        },
+        {
+          "id": "munsarih-key",
+          "outcome": "several الطويل البسيط الكامل الرجز المنسرح"
+        },
+        {
+          "id": "khafif-key",
+          "outcome": "unique الخفيف"
+        },
+        {
+          "id": "khafif-maarri",
+          "outcome": "several الطويل الخفيف المتقارب"
+        },
+        {
+          "id": "mudari-key",
+          "outcome": "several المضارع المجتث المتدارك"
+        },
+        {
+          "id": "muqtadab-key",
+          "outcome": "several المديد البسيط الوافر الكامل الرجز الرمل السريع الخفيف المقتضب المتدارك"
+        },
+        {
+          "id": "muqtadab-nuwas",
+          "outcome": "several البسيط الوافر الكامل الهزج الرجز الرمل الخفيف المضارع المقتضب المجتث المتدارك"
+        },
+        {
+          "id": "mujtathth-key",
+          "outcome": "several المديد الوافر الرمل المجتث المتدارك"
+        },
+        {
+          "id": "mutaqarib-key",
+          "outcome": "several الطويل المتقارب"
+        },
+        {
+          "id": "mutadarak-key",
+          "outcome": "several الطويل الوافر الكامل الخفيف المتقارب المتدارك"
+        }
+      ]
+    },
+    {
+      "strip": "all",
+      "verses": 27,
+      "markable": 839,
+      "unmarked": 839,
+      "readings": 100,
+      "held": 100,
+      "hemistichs": 54,
+      "gold_held": 54,
+      "unique": 2,
+      "unique_right": 2,
+      "several": 25,
+      "several_with_label": 25,
+      "none": 0,
+      "error": 0,
+      "too_many": 0,
+      "meters": 222,
+      "rows": [
+        {
+          "id": "tawil-key",
+          "outcome": "unique الطويل"
+        },
+        {
+          "id": "tawil-imru",
+          "outcome": "several الطويل المديد البسيط الكامل الرجز الرمل المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "tawil-tarafa",
+          "outcome": "several الطويل البسيط الكامل الرجز المنسرح الخفيف المتقارب"
+        },
+        {
+          "id": "madid-key",
+          "outcome": "several المديد البسيط الوافر الكامل الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "madid-muhalhil",
+          "outcome": "several الطويل المديد البسيط الوافر الكامل الرجز الرمل السريع المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "basit-key",
+          "outcome": "several الطويل البسيط الكامل الرجز"
+        },
+        {
+          "id": "basit-mutanabbi",
+          "outcome": "several الطويل البسيط الكامل"
+        },
+        {
+          "id": "wafir-key",
+          "outcome": "several الطويل البسيط الوافر الكامل"
+        },
+        {
+          "id": "wafir-amr",
+          "outcome": "several الطويل المديد البسيط الوافر الكامل الرجز الرمل السريع المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "kamil-key",
+          "outcome": "several الطويل الكامل الرجز المنسرح"
+        },
+        {
+          "id": "kamil-antara",
+          "outcome": "several الطويل البسيط الوافر الكامل الرجز السريع المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "hazaj-key",
+          "outcome": "several البسيط الوافر الكامل الهزج الرجز السريع المتقارب المتدارك"
+        },
+        {
+          "id": "hazaj-find",
+          "outcome": "several المديد البسيط الوافر الكامل الهزج الرجز الرمل السريع المنسرح الخفيف المضارع المجتث المتقارب المتدارك"
+        },
+        {
+          "id": "rajaz-key",
+          "outcome": "several الطويل البسيط الكامل الرجز الرمل السريع المنسرح الخفيف"
+        },
+        {
+          "id": "rajaz-alfiyya",
+          "outcome": "several الطويل البسيط الكامل الرجز السريع المنسرح الخفيف المتقارب"
+        },
+        {
+          "id": "rajaz-atahiya",
+          "outcome": "several الطويل المديد البسيط الوافر الكامل الرجز الرمل السريع المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "ramal-wardi",
+          "outcome": "several الطويل المديد البسيط الوافر الكامل الرجز الرمل السريع المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "sari-key",
+          "outcome": "several الطويل المديد البسيط الوافر الكامل الرجز الرمل السريع المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "munsarih-key",
+          "outcome": "several الطويل البسيط الكامل الرجز الرمل المنسرح الخفيف"
+        },
+        {
+          "id": "khafif-key",
+          "outcome": "unique الخفيف"
+        },
+        {
+          "id": "khafif-maarri",
+          "outcome": "several الطويل المنسرح الخفيف المتقارب"
+        },
+        {
+          "id": "mudari-key",
+          "outcome": "several المضارع المجتث المتدارك"
+        },
+        {
+          "id": "muqtadab-key",
+          "outcome": "several المديد البسيط الوافر الكامل الهزج الرجز الرمل السريع الخفيف المضارع المقتضب المجتث المتقارب المتدارك"
+        },
+        {
+          "id": "muqtadab-nuwas",
+          "outcome": "several البسيط الوافر الكامل الهزج الرجز الرمل الخفيف المضارع المقتضب المجتث المتقارب المتدارك"
+        },
+        {
+          "id": "mujtathth-key",
+          "outcome": "several المديد البسيط الوافر الكامل الهزج الرمل المجتث المتقارب المتدارك"
+        },
+        {
+          "id": "mutaqarib-key",
+          "outcome": "several الطويل المديد البسيط الوافر الكامل الرجز الرمل السريع المنسرح الخفيف المتقارب المتدارك"
+        },
+        {
+          "id": "mutadarak-key",
+          "outcome": "several الطويل المديد البسيط الوافر الكامل الرجز الرمل السريع المنسرح الخفيف المتقارب المتدارك"
+        }
+      ]
+    }
+  ]
 }

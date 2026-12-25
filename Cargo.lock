@@ -433,6 +433,7 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "thiserror",
+ "watad-checker",
  "watad-daira",
  "watad-kitaba",
  "watad-lugha",

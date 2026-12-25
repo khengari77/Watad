@@ -61,4 +61,4 @@ Verus checks the annotated production relations and algorithms listed in
 tests additionally check source tables and integration. Historical names,
 permissions and interpretation remain source data. Arabic spelling conversion
 is in `watad-kitaba`, and the enumeration of its choices and the composed
-certificate file in `watad-taqti`, all outside the checked core; they cover fully vocalized text only. Rhyme-letter inference is not provided.
+certificate file in `watad-taqti`, all outside the checked core; they read fully vocalized text only. For text with missing marks both crates have a skeleton mode that bounds the meters it may fit without reading it. Rhyme-letter inference is not provided.
