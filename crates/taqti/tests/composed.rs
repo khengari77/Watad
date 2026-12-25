@@ -538,85 +538,94 @@ fn a_cover_needs_beats_of_the_reading() {
     }
 }
 
-/// The premise of a foot ending inside a letter only at a doubled letter
-/// (`spec/certificate-v1.md` §5): every foot of the built-in catalog opens
-/// with a متحرك, and of the letters that give more than one beat only a
-/// doubled one gives a `0` before a `/`.
-#[test]
-fn a_foot_opens_with_a_mutaharrik() {
-    let mut n = 0;
-    for m in catalog::meters() {
-        let usage = catalog::hashimi(m).unwrap();
-        for p in [Some(catalog::circle(m).unwrap()), usage]
-            .into_iter()
-            .flatten()
-        {
-            for form in &p.kernel().forms {
-                for slot in form.sadr.iter().chain(&form.ajuz) {
-                    for word in &slot.words {
-                        assert_eq!(word.first(), Some(&1), "{m:?}");
-                        n += 1;
-                    }
-                }
-            }
-        }
-    }
-    assert!(n > 1000, "{n}");
-    // A letter that is not doubled gives no `0` before a `/`: تنوين, آ, the
-    // dagger alif, a lengthened last vowel, a صلة and a ساكن the lexical
-    // table adds give `/` then `0`. A doubled letter gives `0` then `/`, and
-    // with tanwin `0` `/` `0`.
-    use watad_kitaba::Rule;
-    let mut seen = Vec::new();
-    let mut doubled = Vec::new();
-    for text in [
-        SADR,
-        AJUZ,
-        DOUBLED_TANWIN,
-        "آمَنَ بِهِ قَوْمُهُ",
-        "هٰذَا كِتَابٌ",
-        "هَذَا كِتَابُ دَاوُدَ",
-        "عَمْرٌو أُولَئِكَ مِائَةٌ",
-    ] {
-        let reading = watad_kitaba::convert(text, &[]).unwrap();
-        let mut steps = reading.steps.iter().peekable();
-        while let Some(first) = steps.next() {
-            let mut letter = vec![first];
-            while let Some(s) = steps.next_if(|s| (s.start, s.end) == (first.start, first.end)) {
-                letter.push(s);
-            }
-            let beats: Vec<_> = letter.iter().filter_map(|s| s.beat).collect();
-            if beats.len() < 2 {
-                continue;
-            }
-            if letter.iter().any(|s| s.rule == Rule::Shadda) {
-                assert_eq!(&beats[..2], [Beat::Sakin, Beat::Mutaharrik], "{letter:?}");
-                assert!(!beats[2..].contains(&Beat::Mutaharrik), "{letter:?}");
-                doubled.push(beats);
-            } else {
-                assert_eq!(beats[0], Beat::Mutaharrik, "{letter:?}");
-                assert!(!beats[1..].contains(&Beat::Mutaharrik), "{letter:?}");
-                seen.extend(letter.iter().map(|s| s.rule));
-            }
-        }
-    }
-    for rule in [
-        Rule::Tanwin,
-        Rule::Madda,
-        Rule::Dagger,
-        Rule::Saturated,
-        Rule::Sila,
-    ] {
-        assert!(seen.contains(&rule), "{rule:?}: {seen:?}");
-    }
-    assert!(
-        seen.iter().any(|r| matches!(r, Rule::Lexical(_))),
-        "{seen:?}"
-    );
-    use Beat::{Mutaharrik as M, Sakin as S};
-    assert!(doubled.contains(&vec![S, M]), "{doubled:?}");
-    assert!(doubled.contains(&vec![S, M, S]), "{doubled:?}");
+/// The feet of `text` read with no choice, one per span, as the text each
+/// covers and its first and last word.
+fn feet_of(text: &str, spans: &[Range<usize>]) -> Vec<(String, usize, usize)> {
+    let reading = watad_kitaba::convert(text, &[]).unwrap();
+    assert_eq!(reading.beats().len(), spans.last().unwrap().end, "{text}");
+    spans
+        .iter()
+        .map(|span| {
+            let c = cover(text, &reading, span.clone()).unwrap();
+            (text[c.start..c.end].to_owned(), c.first, c.last)
+        })
+        .collect()
 }
+
+#[test]
+fn a_tanwin_before_hamzat_al_wasl_is_in_both_feet() {
+    // الرمل: فاعلاتُ with الكف ends in the `/` of تٌ, and the next فاعلاتن
+    // opens with its tanwin, a second `/` (K16) of the same letter.
+    let text = "قَالَ بَيْتٌ انْطَلَقْنَا جَاءَ مَنْ";
+    assert_eq!(
+        feet_of(text, &[0..6, 6..13, 13..18]),
+        [
+            ("قَالَ بَيْتٌ".to_owned(), 1, 2),
+            ("تٌ انْطَلَقْنَا".to_owned(), 2, 3),
+            ("جَاءَ مَنْ".to_owned(), 4, 5),
+        ]
+    );
+    let reading = watad_kitaba::convert(text, &[]).unwrap();
+    let ta = text.find("تٌ").unwrap();
+    let steps: Vec<_> = reading
+        .steps
+        .iter()
+        .filter(|s| s.start == ta)
+        .map(|s| (s.rule, s.beat))
+        .collect();
+    use watad_kitaba::Rule;
+    assert_eq!(
+        steps,
+        [
+            (Rule::Haraka, Some(Beat::Mutaharrik)),
+            (Rule::Joined, Some(Beat::Mutaharrik))
+        ]
+    );
+}
+
+#[test]
+fn a_doubled_letter_inside_one_foot_is_in_that_foot_alone() {
+    // مستفعلن three times: each قٌّ gives `0` `/` `0` inside one foot.
+    let text = "حَقٌّ لَهُمْ حَقٌّ لَهُمْ حَقٌّ لَهُمْ";
+    let foot = "حَقٌّ لَهُمْ".to_owned();
+    assert_eq!(
+        feet_of(text, &[0..7, 7..14, 14..21]),
+        [(foot.clone(), 1, 2), (foot.clone(), 3, 4), (foot, 5, 6)]
+    );
+}
+
+/// Vocalized words that give the multi-beat letters of kitaba-v1 and lexicon-v1
+/// (for example doubled letters, tanwin, a tanwin before همزة الوصل, آ, the
+/// dagger alif, a lengthened last vowel, a صلة and a ساكن the lexical table
+/// adds), and letters that give no beat.
+const WORDS: [&str; 26] = [
+    "قِفَا",
+    "نَبْكِ",
+    "مِنْ",
+    "ذِكْرَى",
+    "حَبِيبٍ",
+    "وَمَنْزِلِ",
+    "بِسِقْطِ",
+    "اللِّوَى",
+    "بَيْنَ",
+    "الدَّخُولِ",
+    "فَحَوْمَلِ",
+    "حَقٌّ",
+    "لَهُمْ",
+    "لَحَقٌّ",
+    "بَيْتٌ",
+    "انْطَلَقْنَا",
+    "قَالَ",
+    "جَاءَ",
+    "آمَنَ",
+    "بِهِ",
+    "قَوْمُهُ",
+    "هٰذَا",
+    "كِتَابٌ",
+    "دَاوُدَ",
+    "عَمْرٌو",
+    "أُولَئِكَ",
+];
 
 /// A doubled letter with tanwin, قٌّ, which gives `0` `/` `0`.
 const DOUBLED_TANWIN: &str = "قَالُوا لَحَقٌّ شَاعِرٌ قَالُوا لَهُمْ";
@@ -765,6 +774,72 @@ proptest! {
             if let Ok(records) = composed::decode(&bytes) {
                 prop_assert_eq!(composed::encode(&records).into_bytes(), bytes);
                 prop_assert_ne!(records, vec![record]);
+            }
+        }
+    }
+
+    /// A foot covers every letter one of whose beats lies in its span, and
+    /// no other letter that gives a beat: so the cover of a span is the
+    /// union of the covers of its beats, and a letter is covered by exactly
+    /// the feet its beats fall in.
+    #[test]
+    fn a_foot_covers_the_letters_of_its_beats(
+        words in prop::collection::vec(0..WORDS.len(), 1..8),
+        choices in prop::collection::vec(0u8..3, 0..4),
+        cuts in prop::collection::vec(any::<usize>(), 0..6),
+    ) {
+        let text = words.iter().map(|&w| WORDS[w]).collect::<Vec<_>>().join(" ");
+        // A choice vector that does not fit the text's sites gives the
+        // default reading instead.
+        let reading = watad_kitaba::convert(&text, &choices)
+            .or_else(|_| watad_kitaba::convert(&text, &[]))
+            .unwrap();
+        let n = reading.beats().len();
+        prop_assume!(n > 0);
+        // The letters that give a beat, as (span, beat indices).
+        let mut letters: Vec<(Range<usize>, Vec<usize>)> = Vec::new();
+        for (i, s) in reading.steps.iter().filter(|s| s.beat.is_some()).enumerate() {
+            match letters.last_mut() {
+                Some((span, beats)) if *span == (s.start..s.end) => beats.push(i),
+                _ => letters.push((s.start..s.end, vec![i])),
+            }
+        }
+        // Random feet: a partition of the beats.
+        let mut bounds: Vec<usize> = cuts.iter().map(|c| c % n).filter(|&c| c > 0).collect();
+        bounds.extend([0, n]);
+        bounds.sort_unstable();
+        bounds.dedup();
+        let feet: Vec<Range<usize>> = bounds.windows(2).map(|w| w[0]..w[1]).collect();
+        let covers: Vec<Cover> = feet
+            .iter()
+            .map(|f| cover(&text, &reading, f.clone()).unwrap())
+            .collect();
+        for (foot, c) in feet.iter().zip(&covers) {
+            let beats: Vec<Cover> = foot
+                .clone()
+                .map(|i| cover(&text, &reading, i..i + 1).unwrap())
+                .collect();
+            prop_assert_eq!(
+                *c,
+                Cover {
+                    start: beats.iter().map(|b| b.start).min().unwrap(),
+                    end: beats.iter().map(|b| b.end).max().unwrap(),
+                    first: beats.iter().map(|b| b.first).min().unwrap(),
+                    last: beats.iter().map(|b| b.last).max().unwrap(),
+                },
+                "{} {:?}", text, foot
+            );
+        }
+        for (span, beats) in &letters {
+            let mine: Vec<usize> = (0..feet.len())
+                .filter(|&f| beats.iter().any(|b| feet[f].contains(b)))
+                .collect();
+            let shown: Vec<usize> = (0..feet.len())
+                .filter(|&f| covers[f].start <= span.start && span.end <= covers[f].end)
+                .collect();
+            prop_assert_eq!(&shown, &mine, "{} {:?} {:?}", text, span, feet);
+            if beats.len() == 1 {
+                prop_assert_eq!(mine.len(), 1);
             }
         }
     }

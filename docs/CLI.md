@@ -150,9 +150,8 @@ A foot covers the letters its beats come from, and a word, numbered from 1
 between spaces (a run of tatweels alone is no word), when it covers one of the
 word's letters. So a word that a
 foot boundary splits is covered by both feet (نَبْكِ above: `نَبْ` in the
-first, `كِ` in the second), and a letter that gives beats to two feet, which
-only a doubled letter can (`0` then `/`), is shown in both (the دّ of
-الدَّخُولِ). The
+first, `كِ` in the second), and a letter whose beats fall in two feet, for
+example a doubled letter (the دّ of الدَّخُولِ), is shown in both. The
 letters shown run from the first letter of the foot to its last, so a letter
 that gives no beat, such as the dropped ال, is shown only between two of the
 foot's letters. certificate-v1 §5 defines this.

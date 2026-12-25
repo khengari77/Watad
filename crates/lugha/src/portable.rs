@@ -233,7 +233,7 @@ impl<'a, 'l, I: Iterator<Item = Line<'a>>> Reader<'a, 'l, I> {
 }
 
 /// Checks that `(text, at)` is the header `KEY 1` of a record kind: `key`,
-/// one space and [`FORMAT`]. Another version in canonical digits is a
+/// one space and [`FORMAT`]. Another version in ASCII digits is a
 /// [`DecodeError::Version`]; anything else is malformed, with `expected`.
 pub fn header((text, at): Line<'_>, key: &str, expected: &'static str) -> Result<(), DecodeError> {
     let version = field(text, key).ok_or(malformed(at, expected))?;
